@@ -8,6 +8,8 @@
   {{if $i.DueDate}} · due {{$i.DueDate}}{{end}}
 </p>
 {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
+{{with $i.RefundDueCents}}<div class="error" role="alert"><strong>Refund due: {{usd .}}.</strong>
+  A card payment arrived after this invoice was {{if eq (print $i.Status) "void"}}voided{{else}}already paid{{end}}. Refund it from the Stripe dashboard.</div>{{end}}
 
 <section>
   {{if $i.Memo}}<p>{{$i.Memo}}</p>{{end}}
@@ -29,7 +31,7 @@
 {{if eq (print $i.Status) "open"}}
 <section>
   <h2>Pay link</h2>
-  <p class="hint">Send this to the client. (The pay page itself is the next piece being built.)</p>
+  <p class="hint">Send this to the client. They can pay by card or Venmo, depending on what's configured.</p>
   <div class="row">
     <code class="secret" id="paylink" style="flex: 1">{{.PayURL}}</code>
     <button type="button" class="secondary" id="copy">Copy</button>
@@ -50,7 +52,7 @@ document.getElementById('copy').addEventListener('click', async (e) => {
     <thead><tr><th>When</th><th>Method</th><th>Note</th><th class="num">Amount</th></tr></thead>
     <tbody>
     {{range $i.Payments}}
-      <tr><td>{{ts .CreatedAt}}</td><td>{{.Method}}</td><td>{{if .Note}}{{.Note}}{{end}}{{if .ExternalRef}} <span class="hint mono">{{.ExternalRef}}</span>{{end}}</td><td class="num">{{usd .AmountCents}}</td></tr>
+      <tr><td>{{ts .CreatedAt}}</td><td>{{.Method}}{{if and .Provider (eq (deref .Provider) "stripe")}} · <a href="https://dashboard.stripe.com/payments/{{deref .ProviderRef}}" target="_blank" rel="noreferrer">Stripe</a>{{end}}</td><td>{{if .Note}}{{.Note}}{{end}}{{if .ExternalRef}} <span class="hint mono">{{.ExternalRef}}</span>{{end}}</td><td class="num">{{usd .AmountCents}}</td></tr>
     {{end}}
     </tbody>
   </table></div>
@@ -72,7 +74,7 @@ document.getElementById('copy').addEventListener('click', async (e) => {
         <input type="text" id="note" name="note" value="{{.PayForm.Note}}" maxlength="1000" placeholder="Venmo @handle, check #, …"></div>
       <button>Record</button>
     </div>
-    <p class="hint">Card payments are recorded automatically once Stripe is connected.</p>
+    <p class="hint">Card payments made on the pay page are recorded automatically.</p>
   </form>
   {{end}}
 </section>

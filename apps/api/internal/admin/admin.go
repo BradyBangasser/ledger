@@ -71,7 +71,13 @@ func New(st *store.Store, cfg Config) (*Admin, error) {
 		"has":     func(list []string, s string) bool { return slices.Contains(list, s) },
 		"usd":     func(c int64) string { return money.Format(c) },
 		"dollars": func(c int64) string { return money.Input(c) },
-		"list": func(v ...string) []string { return v },
+		"list":    func(v ...string) []string { return v },
+		"deref": func(p *string) string {
+			if p == nil {
+				return ""
+			}
+			return *p
+		},
 		"dict": func(kv ...any) map[string]any {
 			m := make(map[string]any, len(kv)/2)
 			for i := 0; i+1 < len(kv); i += 2 {

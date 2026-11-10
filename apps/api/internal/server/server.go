@@ -14,7 +14,9 @@ import (
 	"github.com/bbangasser/ledger/apps/api/internal/admin"
 	"github.com/bbangasser/ledger/apps/api/internal/api"
 	"github.com/bbangasser/ledger/apps/api/internal/config"
+	"github.com/bbangasser/ledger/apps/api/internal/pay"
 	"github.com/bbangasser/ledger/apps/api/internal/store"
+	"github.com/bbangasser/ledger/apps/api/internal/stripe"
 )
 
 func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
@@ -55,6 +57,23 @@ func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 		return nil, err
 	}
 	adm.Register(mux)
+
+	payCfg := pay.Config{
+		BusinessName:        cfg.BusinessName,
+		PublicURL:           cfg.PublicURL,
+		StripeWebhookSecret: cfg.StripeWebhookSecret,
+		VenmoHandle:         cfg.VenmoHandle,
+	}
+	if cfg.StripeEnabled() {
+		payCfg.Stripe = &stripe.Client{SecretKey: cfg.StripeSecretKey}
+	} else if cfg.StripeSecretKey != "" || cfg.StripeWebhookSecret != "" {
+		slog.Warn("card payments are off: set both STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET")
+	}
+	payPages, err := pay.New(st, payCfg)
+	if err != nil {
+		return nil, err
+	}
+	payPages.Register(mux)
 
 	return mux, nil
 }

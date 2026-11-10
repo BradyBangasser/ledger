@@ -48,6 +48,16 @@ type Invoice struct {
 // Label is the human-facing invoice number, e.g. INV-1001.
 func (i Invoice) Label() string { return fmt.Sprintf("INV-%d", i.Number) }
 
+// RefundDueCents is money received that isn't owed: any payment on a void invoice, or the
+// excess on an overpaid one. This only happens when a card payment lands after the invoice
+// was voided or paid another way.
+func (i Invoice) RefundDueCents() int64 {
+	if i.Status == InvoiceVoid {
+		return i.AmountPaidCents
+	}
+	return max(0, i.AmountPaidCents-i.TotalCents)
+}
+
 // Overdue is true for an open invoice whose due date has passed.
 func (i Invoice) Overdue(now time.Time) bool {
 	return i.Status == InvoiceOpen && i.DueDate != nil && *i.DueDate < now.UTC().Format("2006-01-02")
@@ -73,6 +83,8 @@ type Payment struct {
 	Method      string    `json:"method"`
 	AmountCents int64     `json:"amount_cents"`
 	ExternalRef *string   `json:"external_ref"`
+	Provider    *string   `json:"provider"`     // e.g. "stripe" for card payments
+	ProviderRef *string   `json:"provider_ref"` // e.g. the Stripe payment intent id
 	Note        *string   `json:"note"`
 	CreatedAt   time.Time `json:"created_at"`
 }
@@ -324,11 +336,11 @@ func (s *Store) getInvoice(ctx context.Context, q querier, appID, id string) (In
 	return inv, err
 }
 
-const paymentColumns = `id, invoice_id, method::text, amount_cents, external_ref, note, created_at`
+const paymentColumns = `id, invoice_id, method::text, amount_cents, external_ref, provider, provider_ref, note, created_at`
 
 func scanPayment(row interface{ Scan(...any) error }) (Payment, error) {
 	var p Payment
-	err := row.Scan(&p.ID, &p.InvoiceID, &p.Method, &p.AmountCents, &p.ExternalRef, &p.Note, &p.CreatedAt)
+	err := row.Scan(&p.ID, &p.InvoiceID, &p.Method, &p.AmountCents, &p.ExternalRef, &p.Provider, &p.ProviderRef, &p.Note, &p.CreatedAt)
 	return p, mapErr(err)
 }
 

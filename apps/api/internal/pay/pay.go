@@ -1,0 +1,225 @@
+// Package pay serves the public invoice page at /pay/{token} and receives Stripe webhooks.
+package pay
+
+import (
+	"bytes"
+	"embed"
+	"encoding/json"
+	"errors"
+	"html/template"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/bbangasser/ledger/apps/api/internal/money"
+	"github.com/bbangasser/ledger/apps/api/internal/store"
+	"github.com/bbangasser/ledger/apps/api/internal/stripe"
+)
+
+//go:embed templates/*.html
+var templateFS embed.FS
+
+type Config struct {
+	BusinessName string
+	PublicURL    string
+	// Stripe is nil when card payments are off.
+	Stripe              *stripe.Client
+	StripeWebhookSecret string
+	// VenmoHandle is blank when Venmo is off.
+	VenmoHandle string
+}
+
+type Pay struct {
+	store *store.Store
+	cfg   Config
+	page  *template.Template
+	now   func() time.Time
+}
+
+func New(st *store.Store, cfg Config) (*Pay, error) {
+	cfg.PublicURL = strings.TrimRight(cfg.PublicURL, "/")
+	cfg.VenmoHandle = strings.TrimPrefix(strings.TrimSpace(cfg.VenmoHandle), "@")
+	page, err := template.New("pay").Funcs(template.FuncMap{
+		"usd": func(c int64) string { return money.Format(c) },
+		"day": func(t *time.Time) string {
+			if t == nil {
+				return ""
+			}
+			return t.UTC().Format("January 2, 2006")
+		},
+	}).ParseFS(templateFS, "templates/pay.html")
+	if err != nil {
+		return nil, err
+	}
+	return &Pay{store: st, cfg: cfg, page: page, now: time.Now}, nil
+}
+
+func (p *Pay) Register(mux *http.ServeMux) {
+	mux.Handle("GET /pay/{token}", headers(http.HandlerFunc(p.show)))
+	mux.Handle("POST /pay/{token}/checkout", headers(http.NewCrossOriginProtection().Handler(http.HandlerFunc(p.checkout))))
+	if p.cfg.Stripe != nil {
+		mux.HandleFunc("POST /webhooks/stripe", p.stripeWebhook)
+	}
+}
+
+// headers keeps the token-bearing URL out of Referer headers, caches and frames.
+func headers(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Frame-Options", "DENY")
+		h.ServeHTTP(w, r)
+	})
+}
+
+type view struct {
+	BusinessName string
+	Invoice      store.Invoice
+	Overdue      bool
+	CardEnabled  bool
+	VenmoURL     string
+	Checkout     string // "success" or "cancel" after returning from Stripe
+	PollNext     int    // >0: reload with ?n=PollNext to wait for the Stripe webhook
+	Error        string
+}
+
+func (p *Pay) show(w http.ResponseWriter, r *http.Request) {
+	inv, err := p.store.GetInvoiceByToken(r.Context(), r.PathValue("token"))
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "This payment link isn't valid. Check the link you were sent.", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		slog.Error("pay page", "err", err)
+		http.Error(w, "Something went wrong. Please try again shortly.", http.StatusInternalServerError)
+		return
+	}
+	p.render(w, r, http.StatusOK, inv, "")
+}
+
+const maxPolls = 10
+
+func (p *Pay) render(w http.ResponseWriter, r *http.Request, status int, inv store.Invoice, errMsg string) {
+	v := view{
+		BusinessName: p.cfg.BusinessName,
+		Invoice:      inv,
+		Overdue:      inv.Overdue(p.now()),
+		CardEnabled:  p.cfg.Stripe != nil,
+		Error:        errMsg,
+	}
+	if c := r.URL.Query().Get("checkout"); c == "success" || c == "cancel" {
+		v.Checkout = c
+	}
+	if v.Checkout == "success" && inv.Status == store.InvoiceOpen {
+		n, _ := strconv.Atoi(r.URL.Query().Get("n"))
+		if n < maxPolls {
+			v.PollNext = n + 1
+		}
+	}
+	if p.cfg.VenmoHandle != "" && inv.Status == store.InvoiceOpen {
+		q := url.Values{"txn": {"pay"}, "amount": {money.Input(inv.AmountDueCents)}, "note": {inv.Label() + " " + p.cfg.BusinessName}}
+		v.VenmoURL = "https://venmo.com/" + url.PathEscape(p.cfg.VenmoHandle) + "?" + q.Encode()
+	}
+
+	var buf bytes.Buffer
+	if err := p.page.ExecuteTemplate(&buf, "pay.html", v); err != nil {
+		slog.Error("render pay page", "err", err)
+		http.Error(w, "Something went wrong.", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = buf.WriteTo(w)
+}
+
+func (p *Pay) checkout(w http.ResponseWriter, r *http.Request) {
+	token := r.PathValue("token")
+	back := "/pay/" + url.PathEscape(token)
+	if p.cfg.Stripe == nil {
+		http.Redirect(w, r, back, http.StatusSeeOther)
+		return
+	}
+	inv, err := p.store.GetInvoiceByToken(r.Context(), token)
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		slog.Error("checkout", "err", err)
+		http.Error(w, "Something went wrong.", http.StatusInternalServerError)
+		return
+	}
+	if inv.Status != store.InvoiceOpen || inv.AmountDueCents <= 0 {
+		http.Redirect(w, r, back, http.StatusSeeOther)
+		return
+	}
+
+	base := p.cfg.PublicURL + back
+	session, err := p.cfg.Stripe.CreateCheckoutSession(r.Context(), stripe.CheckoutParams{
+		InvoiceID:     inv.ID,
+		Description:   inv.Label() + " · " + p.cfg.BusinessName,
+		Currency:      inv.Currency,
+		AmountCents:   inv.AmountDueCents,
+		CustomerEmail: inv.Client.Email,
+		SuccessURL:    base + "?checkout=success",
+		CancelURL:     base + "?checkout=cancel",
+	})
+	if err != nil {
+		slog.Error("create checkout session", "invoice", inv.Label(), "err", err)
+		p.render(w, r, http.StatusBadGateway, inv, "Card payments aren't available right now. Please try again in a few minutes.")
+		return
+	}
+	http.Redirect(w, r, session.URL, http.StatusSeeOther)
+}
+
+func (p *Pay) stripeWebhook(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		http.Error(w, "body too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	if err := stripe.VerifySignature(body, r.Header.Get("Stripe-Signature"), p.cfg.StripeWebhookSecret, p.now(), 5*time.Minute); err != nil {
+		slog.Warn("stripe webhook rejected", "err", err)
+		http.Error(w, "invalid signature", http.StatusBadRequest)
+		return
+	}
+	var ev stripe.Event
+	if err := json.Unmarshal(body, &ev); err != nil || ev.ID == "" {
+		http.Error(w, "invalid event", http.StatusBadRequest)
+		return
+	}
+
+	var pay *store.ProviderPayment
+	switch ev.Type {
+	case "checkout.session.completed", "checkout.session.async_payment_succeeded":
+		var s stripe.CheckoutSession
+		if err := json.Unmarshal(ev.Data.Object, &s); err != nil {
+			http.Error(w, "invalid checkout session", http.StatusBadRequest)
+			return
+		}
+		// Delayed methods complete with "unpaid" and succeed later in a separate event.
+		if s.PaymentStatus == "paid" {
+			ref := s.PaymentIntent
+			if ref == "" {
+				ref = s.ID
+			}
+			pay = &store.ProviderPayment{
+				InvoiceID: s.Metadata["invoice_id"], Method: "card", AmountCents: s.AmountTotal,
+				Provider: "stripe", ProviderRef: ref,
+			}
+		}
+	}
+
+	dup, err := p.store.ApplyProviderEvent(r.Context(), "stripe", ev.ID, ev.Type, body, pay)
+	if err != nil {
+		slog.Error("apply stripe event", "event", ev.ID, "type", ev.Type, "err", err)
+		http.Error(w, "failed to process event", http.StatusInternalServerError) // Stripe will retry
+		return
+	}
+	slog.Info("stripe event", "event", ev.ID, "type", ev.Type, "duplicate", dup, "payment", pay != nil)
+	w.WriteHeader(http.StatusOK)
+}

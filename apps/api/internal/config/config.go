@@ -52,7 +52,8 @@ func Load() (Config, error) {
 
 func (c Config) HTTPS() bool { return strings.HasPrefix(c.PublicURL, "https://") }
 
-func (c Config) StripeEnabled() bool { return c.StripeSecretKey != "" }
+// StripeEnabled needs both keys: without the webhook secret, card payments would never be recorded.
+func (c Config) StripeEnabled() bool { return c.StripeSecretKey != "" && c.StripeWebhookSecret != "" }
 func (c Config) VenmoEnabled() bool  { return c.VenmoHandle != "" }
 
 func get(key, fallback string) string {

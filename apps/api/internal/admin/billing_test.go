@@ -126,6 +126,16 @@ func TestBillingPages(t *testing.T) {
 		t.Fatal("void failed")
 	}
 
+	// A card payment arriving after the void is flagged for refund and links to Stripe.
+	voidedID := strings.TrimPrefix(path, "/admin/invoices/")
+	if _, err := st.ApplyProviderEvent(ctx, "stripe", "evt_late", "checkout.session.completed", []byte(`{}`),
+		&store.ProviderPayment{InvoiceID: voidedID, Method: "card", AmountCents: 1000, Provider: "stripe", ProviderRef: "pi_late"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, body := h.get(path); !strings.Contains(body, "Refund due: $10.00") || !strings.Contains(body, "dashboard.stripe.com/payments/pi_late") {
+		t.Fatal("refund warning / Stripe link missing")
+	}
+
 	// Lists and filters.
 	_, _, body = h.get("/admin/invoices?status=paid")
 	if strings.Count(body, `">INV-`) != 1 {
