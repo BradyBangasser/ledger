@@ -99,7 +99,7 @@ func (s *Store) recordProviderPayment(ctx context.Context, tx pgx.Tx, pay Provid
 		return err
 	}
 	if refund := inv.RefundDueCents(); refund > 0 {
-		slog.Warn("payment received that isn't owed; refund due", "invoice", inv.Label(), "refund_cents", refund, "ref", pay.ProviderRef)
+		slog.Warn("payment received that isn't owed; refund due", "invoice", inv.Label, "refund_cents", refund, "ref", pay.ProviderRef)
 	}
 	if err := enqueue(ctx, tx, owner, "payment.created", map[string]any{"payment": p, "invoice": inv}); err != nil {
 		return err

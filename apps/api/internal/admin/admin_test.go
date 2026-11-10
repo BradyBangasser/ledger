@@ -28,7 +28,7 @@ func TestAdminFlow(t *testing.T) {
 	adm.failDelay = 0
 	mux := http.NewServeMux()
 	adm.Register(mux)
-	api.New(st, st, "http://ledger.test").Register(mux)
+	api.New(st, st).Register(mux)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 

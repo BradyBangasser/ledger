@@ -21,6 +21,7 @@ import (
 
 func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 	st := store.New(pool)
+	st.PublicURL = cfg.PublicURL
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +34,7 @@ func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	api.New(st, st, cfg.PublicURL).Register(mux)
+	api.New(st, st).Register(mux)
 
 	sessionKey := []byte(cfg.SessionSecret)
 	if len(sessionKey) == 0 {

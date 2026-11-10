@@ -124,7 +124,7 @@ func TestPayFlow(t *testing.T) {
 	if status != 200 || hdr.Get("Referrer-Policy") != "no-referrer" {
 		t.Fatalf("pay page: %d %v", status, hdr)
 	}
-	for _, want := range []string{"$44.50", "Pay $44.50 by card", "https://venmo.com/brady-b?", "amount=44.50", "note=" + inv.Label(), "Billed to Sam", "-$5.50"} {
+	for _, want := range []string{"$44.50", "Pay $44.50 by card", "https://venmo.com/brady-b?", "amount=44.50", "note=" + inv.Label, "Billed to Sam", "-$5.50"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("pay page missing %q", want)
 		}

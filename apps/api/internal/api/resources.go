@@ -58,16 +58,6 @@ func (a *API) listClients(w http.ResponseWriter, r *http.Request, p store.Princi
 
 // ---- invoices ----
 
-type invoiceOut struct {
-	store.Invoice
-	Label  string `json:"label"`
-	PayURL string `json:"pay_url"`
-}
-
-func (a *API) invoiceOut(inv store.Invoice) invoiceOut {
-	return invoiceOut{inv, inv.Label(), a.publicURL + "/pay/" + inv.PayToken}
-}
-
 type invoiceBody struct {
 	ExternalRef *string           `json:"external_ref"`
 	ClientRef   string            `json:"client_ref"`
@@ -90,7 +80,7 @@ func (a *API) createInvoice(w http.ResponseWriter, r *http.Request, p store.Prin
 		storeError(w, r, err)
 		return
 	}
-	writeJSON(w, map[bool]int{true: http.StatusCreated, false: http.StatusOK}[created], a.invoiceOut(inv))
+	writeJSON(w, map[bool]int{true: http.StatusCreated, false: http.StatusOK}[created], inv)
 }
 
 func (a *API) getInvoice(w http.ResponseWriter, r *http.Request, p store.Principal) {
@@ -99,7 +89,7 @@ func (a *API) getInvoice(w http.ResponseWriter, r *http.Request, p store.Princip
 		storeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.invoiceOut(inv))
+	writeJSON(w, http.StatusOK, inv)
 }
 
 func (a *API) listInvoices(w http.ResponseWriter, r *http.Request, p store.Principal) {
@@ -116,11 +106,7 @@ func (a *API) listInvoices(w http.ResponseWriter, r *http.Request, p store.Princ
 		storeError(w, r, err)
 		return
 	}
-	out := make([]invoiceOut, len(invoices))
-	for i, inv := range invoices {
-		out[i] = a.invoiceOut(inv)
-	}
-	writeJSON(w, http.StatusOK, page(out, more))
+	writeJSON(w, http.StatusOK, page(invoices, more))
 }
 
 func (a *API) voidInvoice(w http.ResponseWriter, r *http.Request, p store.Principal) {
@@ -129,7 +115,7 @@ func (a *API) voidInvoice(w http.ResponseWriter, r *http.Request, p store.Princi
 		storeError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.invoiceOut(inv))
+	writeJSON(w, http.StatusOK, inv)
 }
 
 type paymentBody struct {
@@ -158,7 +144,7 @@ func (a *API) recordPayment(w http.ResponseWriter, r *http.Request, p store.Prin
 		return
 	}
 	writeJSON(w, map[bool]int{true: http.StatusCreated, false: http.StatusOK}[created], map[string]any{
-		"payment": pay, "invoice": a.invoiceOut(inv),
+		"payment": pay, "invoice": inv,
 	})
 }
 

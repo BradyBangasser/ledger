@@ -344,7 +344,7 @@ func (a *Admin) loadInvoiceView(r *http.Request) (invoiceView, error) {
 		return invoiceView{}, err
 	}
 	return invoiceView{
-		base:    a.base(r, inv.Label()),
+		base:    a.base(r, inv.Label),
 		Invoice: inv,
 		PayURL:  a.publicURL + "/pay/" + inv.PayToken,
 		PayForm: paymentForm{Method: "venmo", Amount: money.Input(inv.AmountDueCents)},

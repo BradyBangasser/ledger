@@ -52,9 +52,10 @@ func (c client) want(status int, method, path string, body any) map[string]any {
 func TestClientsAndInvoices(t *testing.T) {
 	pool := testdb.New(t)
 	st := store.New(pool)
+	st.PublicURL = "https://ledger.test"
 	ctx := t.Context()
 	mux := http.NewServeMux()
-	api.New(st, st, "https://ledger.test").Register(mux)
+	api.New(st, st).Register(mux)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
@@ -192,5 +193,18 @@ func TestClientsAndInvoices(t *testing.T) {
 	want := "invoice.created invoice.created invoice.paid invoice.voided payment.created payment.created"
 	if strings.Join(types, " ") != want {
 		t.Fatalf("webhooks queued: %v", types)
+	}
+
+	// Webhook invoices match API invoices, including label and pay_url.
+	var payload struct {
+		Data struct {
+			Invoice map[string]any `json:"invoice"`
+		} `json:"data"`
+	}
+	if err := pool.QueryRow(ctx, `SELECT payload FROM webhook_deliveries WHERE type = 'invoice.paid'`).Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if hooked := payload.Data.Invoice; hooked["pay_url"] != created["pay_url"] || hooked["label"] != created["label"] {
+		t.Fatalf("webhook invoice: %v", hooked)
 	}
 }

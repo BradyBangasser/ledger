@@ -26,6 +26,7 @@ const (
 type Invoice struct {
 	ID              string        `json:"id"`
 	Number          int           `json:"number"`
+	Label           string        `json:"label"` // INV-1001
 	AppID           string        `json:"-"`
 	AppName         string        `json:"-"`
 	Client          InvoiceClient `json:"client"`
@@ -41,12 +42,10 @@ type Invoice struct {
 	CreatedAt       time.Time     `json:"created_at"`
 	PaidAt          *time.Time    `json:"paid_at"`
 	VoidedAt        *time.Time    `json:"voided_at"`
+	PayURL          string        `json:"pay_url"`
 	Lines           []Line        `json:"lines,omitempty"`
 	Payments        []Payment     `json:"payments,omitempty"`
 }
-
-// Label is the human-facing invoice number, e.g. INV-1001.
-func (i Invoice) Label() string { return fmt.Sprintf("INV-%d", i.Number) }
 
 // RefundDueCents is money received that isn't owed: any payment on a void invoice, or the
 // excess on an overpaid one. This only happens when a card payment lands after the invoice
@@ -104,13 +103,17 @@ const invoiceSelect = `
 	JOIN clients c ON c.id = i.client_id
 	JOIN apps a ON a.id = i.app_id`
 
-func scanInvoice(row interface{ Scan(...any) error }) (Invoice, error) {
+func (s *Store) scanInvoice(row interface{ Scan(...any) error }) (Invoice, error) {
 	var i Invoice
 	err := row.Scan(&i.ID, &i.Number, &i.AppID, &i.AppName, &i.Client.ID, &i.Client.ExternalRef, &i.Client.Name, &i.Client.Email,
 		&i.ExternalRef, &i.Status, &i.Currency, &i.TotalCents, &i.AmountPaidCents,
 		&i.Memo, &i.DueDate, &i.PayToken, &i.CreatedAt, &i.PaidAt, &i.VoidedAt)
 	if i.Status == InvoiceOpen {
 		i.AmountDueCents = i.TotalCents - i.AmountPaidCents
+	}
+	i.Label = fmt.Sprintf("INV-%d", i.Number)
+	if s.PublicURL != "" {
+		i.PayURL = strings.TrimRight(s.PublicURL, "/") + "/pay/" + i.PayToken
 	}
 	return i, mapErr(err)
 }
@@ -309,7 +312,7 @@ func (s *Store) getInvoice(ctx context.Context, q querier, appID, id string) (In
 	if !validID(id) || (appID != "" && !validID(appID)) {
 		return Invoice{}, ErrNotFound
 	}
-	inv, err := scanInvoice(q.QueryRow(ctx, invoiceSelect+` WHERE i.id = $1 AND ($2 = '' OR i.app_id::text = $2)`, id, appID))
+	inv, err := s.scanInvoice(q.QueryRow(ctx, invoiceSelect+` WHERE i.id = $1 AND ($2 = '' OR i.app_id::text = $2)`, id, appID))
 	if err != nil {
 		return Invoice{}, err
 	}
@@ -392,7 +395,7 @@ func (s *Store) ListInvoices(ctx context.Context, f InvoiceFilter) ([]Invoice, b
 	if err != nil {
 		return nil, false, err
 	}
-	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Invoice, error) { return scanInvoice(r) })
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Invoice, error) { return s.scanInvoice(r) })
 	if err != nil {
 		return nil, false, err
 	}

@@ -43,6 +43,9 @@ func (e *StateError) Error() string { return e.Message }
 type Store struct {
 	pool *pgxpool.Pool
 	now  func() time.Time
+
+	// PublicURL is the base for invoices' pay_url, e.g. https://ledger.example.com.
+	PublicURL string
 }
 
 func New(pool *pgxpool.Pool) *Store {

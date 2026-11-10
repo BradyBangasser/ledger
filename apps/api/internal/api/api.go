@@ -18,13 +18,12 @@ type Authenticator interface {
 }
 
 type API struct {
-	auth      Authenticator
-	store     *store.Store
-	publicURL string
+	auth  Authenticator
+	store *store.Store
 }
 
-func New(auth Authenticator, st *store.Store, publicURL string) *API {
-	return &API{auth: auth, store: st, publicURL: strings.TrimRight(publicURL, "/")}
+func New(auth Authenticator, st *store.Store) *API {
+	return &API{auth: auth, store: st}
 }
 
 func (a *API) Register(mux *http.ServeMux) {

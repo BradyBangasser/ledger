@@ -121,7 +121,7 @@ func (p *Pay) render(w http.ResponseWriter, r *http.Request, status int, inv sto
 		}
 	}
 	if p.cfg.VenmoHandle != "" && inv.Status == store.InvoiceOpen {
-		q := url.Values{"txn": {"pay"}, "amount": {money.Input(inv.AmountDueCents)}, "note": {inv.Label() + " " + p.cfg.BusinessName}}
+		q := url.Values{"txn": {"pay"}, "amount": {money.Input(inv.AmountDueCents)}, "note": {inv.Label + " " + p.cfg.BusinessName}}
 		v.VenmoURL = "https://venmo.com/" + url.PathEscape(p.cfg.VenmoHandle) + "?" + q.Encode()
 	}
 
@@ -161,7 +161,7 @@ func (p *Pay) checkout(w http.ResponseWriter, r *http.Request) {
 	base := p.cfg.PublicURL + back
 	session, err := p.cfg.Stripe.CreateCheckoutSession(r.Context(), stripe.CheckoutParams{
 		InvoiceID:     inv.ID,
-		Description:   inv.Label() + " · " + p.cfg.BusinessName,
+		Description:   inv.Label + " · " + p.cfg.BusinessName,
 		Currency:      inv.Currency,
 		AmountCents:   inv.AmountDueCents,
 		CustomerEmail: inv.Client.Email,
@@ -169,7 +169,7 @@ func (p *Pay) checkout(w http.ResponseWriter, r *http.Request) {
 		CancelURL:     base + "?checkout=cancel",
 	})
 	if err != nil {
-		slog.Error("create checkout session", "invoice", inv.Label(), "err", err)
+		slog.Error("create checkout session", "invoice", inv.Label, "err", err)
 		p.render(w, r, http.StatusBadGateway, inv, "Card payments aren't available right now. Please try again in a few minutes.")
 		return
 	}
