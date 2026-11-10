@@ -1,0 +1,25 @@
+{{define "content"}}
+<div class="row" style="justify-content: space-between">
+  <h1>Invoices</h1>
+  <a class="button" href="/admin/invoices/new">New invoice</a>
+</div>
+<p class="sub">Every invoice across all apps, newest first.</p>
+
+<section>
+  <form class="filters" method="get" action="/admin/invoices">
+    <div><label for="f-app">App</label>
+      <select id="f-app" name="app"><option value="">All apps</option>
+        {{range .Apps}}<option value="{{.ID}}"{{if eq .ID $.FilterApp}} selected{{end}}>{{.Name}}</option>{{end}}
+      </select></div>
+    <div><label for="f-status">Status</label>
+      <select id="f-status" name="status">
+        <option value="">Any</option>
+        {{range $s := list "open" "paid" "void"}}<option value="{{$s}}"{{if eq $s $.FilterStatus}} selected{{end}}>{{$s}}</option>{{end}}
+      </select></div>
+    <button class="secondary">Filter</button>
+  </form>
+  {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
+  {{template "invoice_rows" dict "Invoices" .Invoices "Now" .Now "HideClient" false}}
+  {{if .HasMore}}<p class="pager"><a href="/admin/invoices?app={{.FilterApp}}&status={{.FilterStatus}}&after={{.NextAfter}}">Older →</a></p>{{end}}
+</section>
+{{end}}

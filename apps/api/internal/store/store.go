@@ -2,7 +2,10 @@
 package store
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -19,6 +22,23 @@ var (
 	ErrKeyRevoked  = errors.New("api key revoked")
 	ErrAppDisabled = errors.New("app disabled")
 )
+
+// InputError is a problem with caller-supplied data (HTTP 422).
+type InputError struct {
+	Field   string
+	Message string
+}
+
+func (e *InputError) Error() string { return e.Message }
+
+func invalid(field, format string, args ...any) error {
+	return &InputError{Field: field, Message: fmt.Sprintf(format, args...)}
+}
+
+// StateError means the request is valid but conflicts with the record's current state (HTTP 409).
+type StateError struct{ Message string }
+
+func (e *StateError) Error() string { return e.Message }
 
 type Store struct {
 	pool *pgxpool.Pool
@@ -59,4 +79,21 @@ func validID(s string) bool {
 		}
 	}
 	return true
+}
+
+func randomToken(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// clampLimit applies the default and maximum page size.
+func clampLimit(n int) int {
+	switch {
+	case n <= 0:
+		return 50
+	case n > 100:
+		return 100
+	}
+	return n
 }

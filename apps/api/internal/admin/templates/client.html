@@ -1,0 +1,27 @@
+{{define "content"}}
+<p><a href="/admin/clients">← Clients</a></p>
+<h1>{{.Client.Name}}</h1>
+<p class="sub">{{.Client.AppName}} · ref <span class="mono">{{.Client.ExternalRef}}</span> · added {{ts .Client.CreatedAt}}</p>
+
+<section>
+  <div class="row" style="justify-content: space-between; margin-bottom: 12px">
+    <h2 style="margin: 0">Invoices {{if .Client.BalanceCents}}<span class="hint">· owes {{usd .Client.BalanceCents}}</span>{{end}}</h2>
+    <a class="button" href="/admin/invoices/new?client={{.Client.ID}}">New invoice</a>
+  </div>
+  {{template "invoice_rows" dict "Invoices" .Invoices "Now" .Now "HideClient" true}}
+  {{if .HasMore}}<p class="hint">Showing the latest 100.</p>{{end}}
+</section>
+
+<section>
+  <h2>Details</h2>
+  {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
+  <form method="post" action="/admin/clients/{{.Client.ID}}">
+    <div class="field"><label for="name">Name</label>
+      <input type="text" id="name" name="name" value="{{.Form.Name}}" required maxlength="200"></div>
+    <div class="field"><label for="email">Email <span class="hint">optional</span></label>
+      <input type="text" id="email" name="email" value="{{.Form.Email}}" inputmode="email"></div>
+    <p class="hint">If the app later sends this client with different details, the app's version wins.</p>
+    <button>Save</button>
+  </form>
+</section>
+{{end}}

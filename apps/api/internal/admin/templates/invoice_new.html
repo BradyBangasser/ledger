@@ -1,0 +1,44 @@
+{{define "content"}}
+<p><a href="/admin/invoices">← Invoices</a></p>
+<h1>New invoice</h1>
+<p class="sub">Amounts in dollars. Use a negative price for a discount.</p>
+
+<section>
+  {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
+  {{if .Groups}}
+  <form method="post" action="/admin/invoices">
+    <div class="field"><label for="client">Client</label>
+      <select id="client" name="client" required>
+        <option value="">Choose…</option>
+        {{range .Groups}}<optgroup label="{{.App}}">
+          {{range .Clients}}<option value="{{.ID}}"{{if eq .ID $.Form.ClientID}} selected{{end}}>{{.Name}}{{if .Email}} ({{.Email}}){{end}}</option>{{end}}
+        </optgroup>{{end}}
+      </select></div>
+
+    <fieldset class="lines">
+      <legend>Lines <span class="hint">blank rows are ignored</span></legend>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Description</th><th style="width: 90px">Qty</th><th style="width: 130px">Price ($)</th></tr></thead>
+        <tbody>
+        {{range $i, $l := .Form.Lines}}
+          <tr>
+            <td><input type="text" name="line_description" value="{{$l.Description}}" aria-label="Line {{$i}} description" maxlength="500"></td>
+            <td><input type="text" name="line_quantity" value="{{$l.Quantity}}" placeholder="1" inputmode="numeric" aria-label="Line {{$i}} quantity"></td>
+            <td><input type="text" name="line_price" value="{{$l.Price}}" placeholder="0.00" inputmode="decimal" aria-label="Line {{$i}} price"></td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table></div>
+    </fieldset>
+
+    <div class="field"><label for="memo">Memo <span class="hint">optional, shown to the client</span></label>
+      <input type="text" id="memo" name="memo" value="{{.Form.Memo}}" maxlength="2000"></div>
+    <div class="field"><label for="due_date">Due date <span class="hint">optional</span></label>
+      <input type="date" id="due_date" name="due_date" value="{{.Form.DueDate}}" style="max-width: 180px"></div>
+    <button>Create invoice</button>
+  </form>
+  {{else}}
+  <p class="empty">Add a <a href="/admin/clients">client</a> first.</p>
+  {{end}}
+</section>
+{{end}}

@@ -31,7 +31,7 @@ func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	api.New(st).Register(mux)
+	api.New(st, st, cfg.PublicURL).Register(mux)
 
 	sessionKey := []byte(cfg.SessionSecret)
 	if len(sessionKey) == 0 {
@@ -49,6 +49,7 @@ func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 		SessionKey:    sessionKey,
 		SecureCookies: cfg.HTTPS(),
 		BusinessName:  cfg.BusinessName,
+		PublicURL:     cfg.PublicURL,
 	})
 	if err != nil {
 		return nil, err

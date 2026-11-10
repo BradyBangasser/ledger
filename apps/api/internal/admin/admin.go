@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/bbangasser/ledger/apps/api/internal/apikey"
+	"github.com/bbangasser/ledger/apps/api/internal/money"
 	"github.com/bbangasser/ledger/apps/api/internal/store"
 )
 
@@ -31,6 +32,8 @@ type Config struct {
 	// SecureCookies sets the Secure flag; enable when served over HTTPS.
 	SecureCookies bool
 	BusinessName  string
+	// PublicURL is used to build pay links.
+	PublicURL string
 }
 
 type Admin struct {
@@ -40,6 +43,7 @@ type Admin struct {
 	sessions     *sessions
 	pages        map[string]*template.Template
 	businessName string
+	publicURL    string
 	now          func() time.Time
 	failDelay    time.Duration
 }
@@ -52,6 +56,7 @@ func New(st *store.Store, cfg Config) (*Admin, error) {
 		sessions:     &sessions{key: cfg.SessionKey, ttl: 12 * time.Hour, secure: cfg.SecureCookies, now: time.Now},
 		pages:        map[string]*template.Template{},
 		businessName: cfg.BusinessName,
+		publicURL:    strings.TrimRight(cfg.PublicURL, "/"),
 		now:          time.Now,
 		failDelay:    time.Second,
 	}
@@ -63,7 +68,10 @@ func New(st *store.Store, cfg Config) (*Admin, error) {
 			}
 			return t.UTC().Format("2006-01-02 15:04 UTC")
 		},
-		"has": func(list []string, s string) bool { return slices.Contains(list, s) },
+		"has":     func(list []string, s string) bool { return slices.Contains(list, s) },
+		"usd":     func(c int64) string { return money.Format(c) },
+		"dollars": func(c int64) string { return money.Input(c) },
+		"list": func(v ...string) []string { return v },
 		"dict": func(kv ...any) map[string]any {
 			m := make(map[string]any, len(kv)/2)
 			for i := 0; i+1 < len(kv); i += 2 {
@@ -72,7 +80,8 @@ func New(st *store.Store, cfg Config) (*Admin, error) {
 			return m
 		},
 	}
-	for _, name := range []string{"login", "apps", "app", "key_created", "key_edit", "error"} {
+	for _, name := range []string{"login", "apps", "app", "key_created", "key_edit", "error",
+		"clients", "client", "invoices", "invoice_new", "invoice"} {
 		t, err := template.New(name).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s template: %w", name, err)
@@ -109,6 +118,7 @@ func (a *Admin) Register(mux *http.ServeMux) {
 	m.Handle("GET /admin/apps/{app}/keys/{key}", a.authed(a.editKeyPage))
 	m.Handle("POST /admin/apps/{app}/keys/{key}", a.authed(a.updateKey))
 	m.Handle("POST /admin/apps/{app}/keys/{key}/revoke", a.authed(a.revokeKey))
+	a.registerBilling(m)
 
 	// Reject cross-site form posts (CSRF) and keep secrets out of caches.
 	protected := http.NewCrossOriginProtection().Handler(m)
@@ -165,6 +175,11 @@ var flashes = map[string]string{
 	"enabled":     "App enabled.",
 	"key-saved":   "Key updated.",
 	"key-revoked": "Key revoked.",
+
+	"client-created":   "Client created.",
+	"invoice-created":  "Invoice created. Send the client the pay link below.",
+	"payment-recorded": "Payment recorded.",
+	"invoice-voided":   "Invoice voided.",
 }
 
 func (a *Admin) render(w http.ResponseWriter, status int, name string, data any) {

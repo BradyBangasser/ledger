@@ -21,7 +21,7 @@ func (f fakeAuth) Authenticate(_ context.Context, key string) (store.Principal, 
 }
 
 func TestAuthed(t *testing.T) {
-	a := New(fakeAuth{"good": nil, "old": store.ErrKeyExpired, "gone": store.ErrKeyRevoked, "off": store.ErrAppDisabled})
+	a := New(fakeAuth{"good": nil, "old": store.ErrKeyExpired, "gone": store.ErrKeyRevoked, "off": store.ErrAppDisabled}, nil, "")
 	ok := func(w http.ResponseWriter, r *http.Request, p store.Principal) { w.WriteHeader(http.StatusNoContent) }
 
 	cases := []struct {

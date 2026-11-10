@@ -1,0 +1,89 @@
+{{define "content"}}{{$i := .Invoice}}
+<p><a href="/admin/invoices">← Invoices</a></p>
+<h1>{{$i.Label}} {{template "status" dict "Invoice" $i "Now" .Now}}</h1>
+<p class="sub">
+  <a href="/admin/clients/{{$i.Client.ID}}">{{$i.Client.Name}}</a> · {{$i.AppName}}
+  {{if $i.ExternalRef}} · ref <span class="mono">{{$i.ExternalRef}}</span>{{end}}
+  · created {{ts $i.CreatedAt}}
+  {{if $i.DueDate}} · due {{$i.DueDate}}{{end}}
+</p>
+{{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
+
+<section>
+  {{if $i.Memo}}<p>{{$i.Memo}}</p>{{end}}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Amount</th></tr></thead>
+    <tbody>
+    {{range $i.Lines}}
+      <tr><td>{{.Description}}</td><td class="num">{{.Quantity}}</td><td class="num">{{usd .UnitAmountCents}}</td><td class="num">{{usd .AmountCents}}</td></tr>
+    {{end}}
+    </tbody>
+    <tfoot>
+      <tr><td colspan="3">Total</td><td class="num"><strong>{{usd $i.TotalCents}}</strong></td></tr>
+      <tr><td colspan="3">Paid</td><td class="num">{{usd $i.AmountPaidCents}}</td></tr>
+      {{if eq (print $i.Status) "open"}}<tr><td colspan="3">Due</td><td class="num"><strong>{{usd $i.AmountDueCents}}</strong></td></tr>{{end}}
+    </tfoot>
+  </table></div>
+</section>
+
+{{if eq (print $i.Status) "open"}}
+<section>
+  <h2>Pay link</h2>
+  <p class="hint">Send this to the client. (The pay page itself is the next piece being built.)</p>
+  <div class="row">
+    <code class="secret" id="paylink" style="flex: 1">{{.PayURL}}</code>
+    <button type="button" class="secondary" id="copy">Copy</button>
+  </div>
+</section>
+<script>
+document.getElementById('copy').addEventListener('click', async (e) => {
+  await navigator.clipboard.writeText(document.getElementById('paylink').textContent);
+  e.target.textContent = 'Copied';
+});
+</script>
+{{end}}
+
+<section>
+  <h2>Payments</h2>
+  {{if $i.Payments}}
+  <div class="table-wrap"><table>
+    <thead><tr><th>When</th><th>Method</th><th>Note</th><th class="num">Amount</th></tr></thead>
+    <tbody>
+    {{range $i.Payments}}
+      <tr><td>{{ts .CreatedAt}}</td><td>{{.Method}}</td><td>{{if .Note}}{{.Note}}{{end}}{{if .ExternalRef}} <span class="hint mono">{{.ExternalRef}}</span>{{end}}</td><td class="num">{{usd .AmountCents}}</td></tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  {{else}}
+  <p class="empty">No payments yet.</p>
+  {{end}}
+
+  {{if eq (print $i.Status) "open"}}
+  <h2 style="margin-top: 20px">Record a payment</h2>
+  <form method="post" action="/admin/invoices/{{$i.ID}}/payments">
+    <div class="row" style="align-items: end">
+      <div><label for="method">Method</label>
+        <select id="method" name="method" style="width: auto">
+          {{range $m := list "venmo" "cash" "other"}}<option value="{{$m}}"{{if eq $m $.PayForm.Method}} selected{{end}}>{{$m}}</option>{{end}}
+        </select></div>
+      <div><label for="amount">Amount ($)</label>
+        <input type="text" id="amount" name="amount" value="{{.PayForm.Amount}}" inputmode="decimal" style="width: 130px" required></div>
+      <div style="flex: 1; min-width: 200px"><label for="note">Note <span class="hint">optional</span></label>
+        <input type="text" id="note" name="note" value="{{.PayForm.Note}}" maxlength="1000" placeholder="Venmo @handle, check #, …"></div>
+      <button>Record</button>
+    </div>
+    <p class="hint">Card payments are recorded automatically once Stripe is connected.</p>
+  </form>
+  {{end}}
+</section>
+
+{{if and (eq (print $i.Status) "open") (eq $i.AmountPaidCents 0)}}
+<section>
+  <h2>Void</h2>
+  <p class="hint">Cancels the invoice. The app is notified, and the pay link stops working.</p>
+  <form method="post" action="/admin/invoices/{{$i.ID}}/void" onsubmit="return confirm('Void {{$i.Label}}?')">
+    <button class="danger">Void invoice</button>
+  </form>
+</section>
+{{end}}
+{{end}}

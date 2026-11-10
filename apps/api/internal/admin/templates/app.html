@@ -2,7 +2,8 @@
 <p><a href="/admin/apps">← Apps</a></p>
 <h1>{{.App.Name}}
   {{if .App.DisabledAt}}<span class="badge disabled">disabled</span>{{else}}<span class="badge active">enabled</span>{{end}}</h1>
-<p class="sub">Created {{ts .App.CreatedAt}} · <span class="mono">{{.App.ID}}</span></p>
+<p class="sub">Created {{ts .App.CreatedAt}} · <span class="mono">{{.App.ID}}</span>
+  · <a href="/admin/invoices?app={{.App.ID}}">Invoices</a> · <a href="/admin/clients?app={{.App.ID}}">Clients</a></p>
 
 {{if .App.DisabledAt}}
 <div class="error">Disabled since {{tsp .App.DisabledAt}}. Every key for this app is rejected until you re-enable it.</div>

@@ -67,6 +67,17 @@ code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
 .badge.active { color: var(--accent); }
 .badge.expired, .badge.disabled { color: var(--warn); }
 .badge.revoked { color: var(--danger); }
+.badge.open { color: var(--accent); }
+.badge.paid { color: var(--ok-text); background: var(--ok-bg); border-color: transparent; }
+.badge.void { color: var(--muted); }
+.badge.overdue { color: var(--danger); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tfoot td { border-bottom: 0; }
+tfoot tr:first-child td { border-top: 2px solid var(--line); }
+.filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin-bottom: 16px; }
+.filters select, .filters input { width: auto; }
+.lines input { max-width: none; }
+.pager { margin-top: 12px; }
 .warn { color: var(--warn); }
 .empty { color: var(--muted); padding: 8px 0; }
 details summary { cursor: pointer; color: var(--accent); }
@@ -77,7 +88,7 @@ details summary { cursor: pointer; color: var(--accent); }
 <body>
 <header><div class="bar">
   <a class="brand" href="/admin/apps">Ledger <span>admin · {{.BusinessName}}</span></a>
-  <nav>{{if .LoggedIn}}<a href="/admin/apps">Apps</a>{{end}}</nav>
+  <nav class="row">{{if .LoggedIn}}<a href="/admin/invoices">Invoices</a><a href="/admin/clients">Clients</a><a href="/admin/apps">Apps</a>{{end}}</nav>
   {{if .LoggedIn}}<form class="inline" method="post" action="/admin/logout"><button class="link">Sign out</button></form>{{end}}
 </div></header>
 <main>
@@ -120,4 +131,29 @@ details summary { cursor: pointer; color: var(--accent); }
   </div>
   <p class="hint" style="margin: 4px 0 0">A date means the key stops working at the end of that day.</p>
 </div>
+{{end}}
+
+{{define "status"}}{{$i := .Invoice}}{{if $i.Overdue .Now}}<span class="badge overdue">overdue</span>{{else}}<span class="badge {{$i.Status}}">{{$i.Status}}</span>{{end}}{{end}}
+
+{{define "invoice_rows"}}
+{{if .Invoices}}
+<div class="table-wrap"><table>
+  <thead><tr><th>Invoice</th>{{if not .HideClient}}<th>Client</th><th>App</th>{{end}}<th class="num">Total</th><th class="num">Due</th><th>Status</th><th>Due date</th><th>Created</th></tr></thead>
+  <tbody>
+  {{range .Invoices}}
+    <tr{{if eq (print .Status) "void"}} class="dim"{{end}}>
+      <td><a href="/admin/invoices/{{.ID}}">{{.Label}}</a></td>
+      {{if not $.HideClient}}<td><a href="/admin/clients/{{.Client.ID}}">{{.Client.Name}}</a></td><td>{{.AppName}}</td>{{end}}
+      <td class="num">{{usd .TotalCents}}</td>
+      <td class="num">{{if .AmountDueCents}}{{usd .AmountDueCents}}{{else}}<span class="hint">—</span>{{end}}</td>
+      <td>{{template "status" dict "Invoice" . "Now" $.Now}}</td>
+      <td>{{if .DueDate}}{{.DueDate}}{{else}}<span class="hint">—</span>{{end}}</td>
+      <td>{{ts .CreatedAt}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table></div>
+{{else}}
+<p class="empty">No invoices.</p>
+{{end}}
 {{end}}

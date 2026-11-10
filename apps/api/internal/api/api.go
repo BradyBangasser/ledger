@@ -18,13 +18,27 @@ type Authenticator interface {
 }
 
 type API struct {
-	auth Authenticator
+	auth      Authenticator
+	store     *store.Store
+	publicURL string
 }
 
-func New(auth Authenticator) *API { return &API{auth: auth} }
+func New(auth Authenticator, st *store.Store, publicURL string) *API {
+	return &API{auth: auth, store: st, publicURL: strings.TrimRight(publicURL, "/")}
+}
 
 func (a *API) Register(mux *http.ServeMux) {
 	mux.Handle("GET /v1/me", a.Authed("", a.me))
+
+	mux.Handle("GET /v1/clients", a.Authed("clients:read", a.listClients))
+	mux.Handle("GET /v1/clients/{ref}", a.Authed("clients:read", a.getClient))
+	mux.Handle("PUT /v1/clients/{ref}", a.Authed("clients:write", a.putClient))
+
+	mux.Handle("POST /v1/invoices", a.Authed("invoices:write", a.createInvoice))
+	mux.Handle("GET /v1/invoices", a.Authed("invoices:read", a.listInvoices))
+	mux.Handle("GET /v1/invoices/{id}", a.Authed("invoices:read", a.getInvoice))
+	mux.Handle("POST /v1/invoices/{id}/void", a.Authed("invoices:write", a.voidInvoice))
+	mux.Handle("POST /v1/invoices/{id}/payments", a.Authed("payments:write", a.recordPayment))
 }
 
 // HandlerFunc is an API handler that has already been authenticated.
@@ -70,10 +84,6 @@ func (a *API) Authed(scope string, h HandlerFunc) http.Handler {
 }
 
 func (a *API) me(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if p.ExpiresAt != nil {
-		utc := p.ExpiresAt.UTC()
-		p.ExpiresAt = &utc
-	}
 	writeJSON(w, http.StatusOK, struct {
 		App       appRef     `json:"app"`
 		Key       keyRef     `json:"key"`
