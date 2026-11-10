@@ -43,16 +43,20 @@ func run() error {
 		return err
 	}
 
+	handler, err := server.New(cfg, pool)
+	if err != nil {
+		return err
+	}
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
-		Handler:           server.New(cfg, pool).Handler(),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	errc := make(chan error, 1)
 	go func() {
 		slog.Info("listening", "addr", srv.Addr, "public_url", cfg.PublicURL,
-			"stripe", cfg.StripeEnabled(), "venmo", cfg.VenmoEnabled())
+			"admin", cfg.PublicURL+"/admin", "stripe", cfg.StripeEnabled(), "venmo", cfg.VenmoEnabled())
 		errc <- srv.ListenAndServe()
 	}()
 

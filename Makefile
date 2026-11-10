@@ -11,8 +11,8 @@ dev: ## Run the API (applies migrations on start)
 build:
 	go -C $(API) build -o ../../bin/ledger ./cmd/ledger
 
-test:
-	go -C $(API) test ./...
+test: ## Integration tests create throwaway databases on the dev Postgres (make db-up)
+	$(ENV) TEST_DATABASE_URL=$${TEST_DATABASE_URL:-$$DATABASE_URL} go -C $(API) test ./...
 
 vet:
 	go -C $(API) vet ./...

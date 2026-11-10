@@ -1,0 +1,41 @@
+{{define "content"}}
+<h1>Apps</h1>
+<p class="sub">Each app that bills through ledger gets its own API keys and webhook secret.</p>
+
+<section>
+  {{if .Apps}}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Name</th><th>Webhook URL</th><th>Active keys</th><th>Status</th><th>Created</th></tr></thead>
+    <tbody>
+    {{range .Apps}}
+      <tr{{if .DisabledAt}} class="dim"{{end}}>
+        <td><a href="/admin/apps/{{.ID}}">{{.Name}}</a></td>
+        <td>{{if .WebhookURL}}<span class="mono">{{.WebhookURL}}</span>{{else}}<span class="hint">none</span>{{end}}</td>
+        <td>{{.ActiveKeys}} <span class="hint">of {{.TotalKeys}}</span></td>
+        <td>{{if .DisabledAt}}<span class="badge disabled">disabled</span>{{else}}<span class="badge active">enabled</span>{{end}}</td>
+        <td>{{ts .CreatedAt}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  {{else}}
+  <p class="empty">No apps yet. Create one below.</p>
+  {{end}}
+</section>
+
+<section>
+  <h2>New app</h2>
+  {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
+  <form method="post" action="/admin/apps">
+    <div class="field">
+      <label for="name">Name</label>
+      <input type="text" id="name" name="name" value="{{.Form.Name}}" placeholder="boozasser" required maxlength="100">
+    </div>
+    <div class="field">
+      <label for="webhook_url">Webhook URL <span class="hint">optional — where ledger sends invoice.paid and other events</span></label>
+      <input type="url" id="webhook_url" name="webhook_url" value="{{.Form.WebhookURL}}" placeholder="https://example.com/ledger/webhook">
+    </div>
+    <button>Create app</button>
+  </form>
+</section>
+{{end}}

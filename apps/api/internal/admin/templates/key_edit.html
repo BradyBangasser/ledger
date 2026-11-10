@@ -1,0 +1,34 @@
+{{define "content"}}
+<p><a href="/admin/apps/{{.App.ID}}">← {{.App.Name}}</a></p>
+{{$status := .Key.Status .Now}}
+<h1>{{.Key.Name}} <span class="badge {{$status}}">{{$status}}</span></h1>
+<p class="sub"><span class="mono">{{.Key.Prefix}}…</span> · created {{ts .Key.CreatedAt}} · last used {{tsp .Key.LastUsedAt}}</p>
+
+{{if .Key.RevokedAt}}
+<div class="error">Revoked {{tsp .Key.RevokedAt}}. Revoked keys can't be changed; create a new key instead.</div>
+{{else}}
+<section>
+  {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
+  <p>Current expiry: <strong>{{if .Key.ExpiresAt}}{{tsp .Key.ExpiresAt}}{{else}}never{{end}}</strong></p>
+  <form method="post" action="/admin/apps/{{.App.ID}}/keys/{{.Key.ID}}">
+    <div class="field">
+      <label for="key-name">Name</label>
+      <input type="text" id="key-name" name="name" value="{{.Form.Name}}" required maxlength="100">
+    </div>
+    {{template "scopes" (dict "All" .Scopes "Selected" .Form.Scopes)}}
+    {{template "expiry" (dict "Form" .Form "Edit" true)}}
+    <p class="hint">Scope and expiry changes take effect on the app's next request.</p>
+    <button>Save changes</button>
+  </form>
+</section>
+
+<section>
+  <h2>Revoke</h2>
+  <p class="hint">Permanently disables this key. Use “Expire now” above instead if you might want it back.</p>
+  <form method="post" action="/admin/apps/{{.App.ID}}/keys/{{.Key.ID}}/revoke"
+        onsubmit="return confirm('Revoke “{{.Key.Name}}”? This can’t be undone.')">
+    <button class="danger">Revoke key</button>
+  </form>
+</section>
+{{end}}
+{{end}}

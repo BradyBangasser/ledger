@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 )
 
 type Config struct {
@@ -18,6 +19,11 @@ type Config struct {
 	StripeSecretKey     string
 	StripeWebhookSecret string
 	VenmoHandle         string
+
+	// Admin UI. A blank password disables it. A blank session secret means a random one per
+	// process, so restarting the server signs everyone out.
+	AdminPassword string
+	SessionSecret string
 }
 
 func Load() (Config, error) {
@@ -28,6 +34,8 @@ func Load() (Config, error) {
 		StripeSecretKey:     os.Getenv("STRIPE_SECRET_KEY"),
 		StripeWebhookSecret: os.Getenv("STRIPE_WEBHOOK_SECRET"),
 		VenmoHandle:         os.Getenv("VENMO_HANDLE"),
+		AdminPassword:       os.Getenv("ADMIN_PASSWORD"),
+		SessionSecret:       os.Getenv("SESSION_SECRET"),
 	}
 
 	port, err := strconv.Atoi(get("PORT", "8787"))
@@ -41,6 +49,8 @@ func Load() (Config, error) {
 	}
 	return c, nil
 }
+
+func (c Config) HTTPS() bool { return strings.HasPrefix(c.PublicURL, "https://") }
 
 func (c Config) StripeEnabled() bool { return c.StripeSecretKey != "" }
 func (c Config) VenmoEnabled() bool  { return c.VenmoHandle != "" }
