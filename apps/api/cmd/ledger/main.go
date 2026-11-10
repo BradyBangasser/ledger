@@ -15,6 +15,8 @@ import (
 	"github.com/bbangasser/ledger/apps/api/internal/config"
 	"github.com/bbangasser/ledger/apps/api/internal/db"
 	"github.com/bbangasser/ledger/apps/api/internal/server"
+	"github.com/bbangasser/ledger/apps/api/internal/store"
+	"github.com/bbangasser/ledger/apps/api/internal/webhook"
 )
 
 func main() {
@@ -42,6 +44,12 @@ func run() error {
 	if err := db.Migrate(ctx, pool); err != nil {
 		return err
 	}
+
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		webhook.NewWorker(store.New(pool)).Run(ctx)
+	}()
 
 	handler, err := server.New(cfg, pool)
 	if err != nil {
@@ -72,5 +80,6 @@ func run() error {
 	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	<-workerDone // let in-flight webhook deliveries finish
 	return nil
 }

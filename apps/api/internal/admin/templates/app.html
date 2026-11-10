@@ -3,7 +3,8 @@
 <h1>{{.App.Name}}
   {{if .App.DisabledAt}}<span class="badge disabled">disabled</span>{{else}}<span class="badge active">enabled</span>{{end}}</h1>
 <p class="sub">Created {{ts .App.CreatedAt}} · <span class="mono">{{.App.ID}}</span>
-  · <a href="/admin/invoices?app={{.App.ID}}">Invoices</a> · <a href="/admin/clients?app={{.App.ID}}">Clients</a></p>
+  · <a href="/admin/invoices?app={{.App.ID}}">Invoices</a> · <a href="/admin/clients?app={{.App.ID}}">Clients</a>
+  · <a href="/admin/webhooks?app={{.App.ID}}">Webhooks</a></p>
 
 {{if .App.DisabledAt}}
 <div class="error">Disabled since {{tsp .App.DisabledAt}}. Every key for this app is rejected until you re-enable it.</div>
@@ -81,6 +82,13 @@
       <summary>Show secret</summary>
       <code class="secret">{{.App.WebhookSecret}}</code>
     </details>
+    <p class="hint">Each request carries <code>Ledger-Signature: t=&lt;unix&gt;,v1=&lt;hex&gt;</code>, where v1 is
+      HMAC-SHA256 of <code>&lt;t&gt;.&lt;raw body&gt;</code> keyed by this secret.</p>
+    {{if .App.WebhookURL}}
+    <form method="post" action="/admin/apps/{{.App.ID}}/webhook-test" style="margin-top: 14px">
+      <button class="secondary">Send test event</button>
+    </form>
+    {{end}}
     <form method="post" action="/admin/apps/{{.App.ID}}/webhook-secret" style="margin-top: 14px"
           onsubmit="return confirm('Rotate the webhook secret? The app will reject webhooks until it has the new one.')">
       <button class="secondary">Rotate secret</button>

@@ -88,7 +88,7 @@ details summary { cursor: pointer; color: var(--accent); }
 <body>
 <header><div class="bar">
   <a class="brand" href="/admin/apps">Ledger <span>admin · {{.BusinessName}}</span></a>
-  <nav class="row">{{if .LoggedIn}}<a href="/admin/invoices">Invoices</a><a href="/admin/clients">Clients</a><a href="/admin/apps">Apps</a>{{end}}</nav>
+  <nav class="row">{{if .LoggedIn}}<a href="/admin/invoices">Invoices</a><a href="/admin/clients">Clients</a><a href="/admin/apps">Apps</a><a href="/admin/webhooks">Webhooks</a>{{end}}</nav>
   {{if .LoggedIn}}<form class="inline" method="post" action="/admin/logout"><button class="link">Sign out</button></form>{{end}}
 </div></header>
 <main>
@@ -157,3 +157,5 @@ details summary { cursor: pointer; color: var(--accent); }
 <p class="empty">No invoices.</p>
 {{end}}
 {{end}}
+
+{{define "delivery_status"}}{{if eq (print .Status) "delivered"}}<span class="badge paid">delivered</span>{{else if eq (print .Status) "failed"}}<span class="badge revoked">failed</span>{{else if .Attempts}}<span class="badge expired">retrying</span>{{else}}<span class="badge open">pending</span>{{end}}{{end}}

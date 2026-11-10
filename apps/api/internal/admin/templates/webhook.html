@@ -1,0 +1,23 @@
+{{define "content"}}{{$d := .Delivery}}
+<p><a href="/admin/webhooks?app={{$d.AppID}}">← Webhooks</a></p>
+<h1>{{$d.Type}} {{template "delivery_status" $d}}</h1>
+<p class="sub">{{$d.AppName}} · <span class="mono">{{$d.ID}}</span> · created {{ts $d.CreatedAt}}</p>
+
+<section>
+  <table>
+    <tr><th>Sent to</th><td>{{if $d.WebhookURL}}<span class="mono">{{$d.WebhookURL}}</span>{{else}}<span class="warn">App has no webhook URL</span>{{end}}</td></tr>
+    <tr><th>Attempts</th><td>{{$d.Attempts}}</td></tr>
+    {{if eq (print $d.Status) "pending"}}<tr><th>Next attempt</th><td>{{ts $d.NextAttemptAt}}</td></tr>{{end}}
+    {{if $d.DeliveredAt}}<tr><th>Delivered</th><td>{{tsp $d.DeliveredAt}}</td></tr>{{end}}
+    {{if $d.LastError}}<tr><th>Last error</th><td><span class="mono">{{$d.LastError}}</span></td></tr>{{end}}
+  </table>
+  <form method="post" action="/admin/webhooks/{{$d.ID}}/retry" style="margin-top: 14px">
+    <button class="secondary">{{if eq (print $d.Status) "delivered"}}Send again{{else}}Retry now{{end}}</button>
+  </form>
+</section>
+
+<section>
+  <h2>Body</h2>
+  <pre class="mono" style="overflow-x: auto; margin: 0; background: var(--code); padding: 12px; border-radius: 6px">{{.Body}}</pre>
+</section>
+{{end}}

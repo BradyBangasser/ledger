@@ -12,7 +12,8 @@
         <td><a href="/admin/apps/{{.ID}}">{{.Name}}</a></td>
         <td>{{if .WebhookURL}}<span class="mono">{{.WebhookURL}}</span>{{else}}<span class="hint">none</span>{{end}}</td>
         <td>{{.ActiveKeys}} <span class="hint">of {{.TotalKeys}}</span></td>
-        <td>{{if .DisabledAt}}<span class="badge disabled">disabled</span>{{else}}<span class="badge active">enabled</span>{{end}}</td>
+        <td>{{if .DisabledAt}}<span class="badge disabled">disabled</span>{{else}}<span class="badge active">enabled</span>{{end}}
+          {{$id := .ID}}{{with index $.Failed $id}}<a class="badge revoked" href="/admin/webhooks?app={{$id}}&status=failed">{{.}} failed webhook{{if gt . 1}}s{{end}}</a>{{end}}</td>
         <td>{{ts .CreatedAt}}</td>
       </tr>
     {{end}}

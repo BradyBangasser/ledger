@@ -152,3 +152,41 @@ func TestBillingPages(t *testing.T) {
 		t.Fatalf("client page: %d", status)
 	}
 }
+
+func TestWebhookPages(t *testing.T) {
+	st := store.New(testdb.New(t))
+	ctx := t.Context()
+	hook := "https://booz.example/hook"
+	app, _ := st.CreateApp(ctx, store.AppInput{Name: "boozasser", WebhookURL: &hook})
+	bare, _ := st.CreateApp(ctx, store.AppInput{Name: "bare"})
+	h := newHarness(t, st)
+
+	status, path, body := h.post("/admin/apps/"+app.ID+"/webhook-test", nil)
+	if status != 200 || path != "/admin/webhooks" || !strings.Contains(body, "Test event queued") || !strings.Contains(body, ">ping<") {
+		t.Fatalf("send test: %d %s", status, path)
+	}
+	if status, _, body := h.post("/admin/apps/"+bare.ID+"/webhook-test", nil); status != 409 || !strings.Contains(body, "no webhook URL") {
+		t.Fatalf("test without URL: %d", status)
+	}
+
+	list, _, _ := st.ListDeliveries(ctx, store.DeliveryFilter{})
+	d := list[0]
+	_ = st.MarkAttemptFailed(ctx, d.ID, "HTTP 500: boom", nil)
+
+	_, _, body = h.get("/admin/apps")
+	if !strings.Contains(body, "1 failed webhook<") {
+		t.Fatal("apps list should flag failed webhooks")
+	}
+	_, _, body = h.get("/admin/webhooks/" + d.ID)
+	for _, want := range []string{"badge revoked", "HTTP 500: boom", `&#34;type&#34;: &#34;ping&#34;`, "Retry now"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("delivery page missing %q", want)
+		}
+	}
+	if _, _, body := h.post("/admin/webhooks/"+d.ID+"/retry", nil); !strings.Contains(body, "Queued") || !strings.Contains(body, "badge open") {
+		t.Fatal("retry")
+	}
+	if _, _, body := h.get("/admin/webhooks?status=failed"); !strings.Contains(body, "No webhook deliveries match") {
+		t.Fatal("status filter")
+	}
+}

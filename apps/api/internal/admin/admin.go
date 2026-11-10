@@ -87,7 +87,7 @@ func New(st *store.Store, cfg Config) (*Admin, error) {
 		},
 	}
 	for _, name := range []string{"login", "apps", "app", "key_created", "key_edit", "error",
-		"clients", "client", "invoices", "invoice_new", "invoice"} {
+		"clients", "client", "invoices", "invoice_new", "invoice", "webhooks", "webhook"} {
 		t, err := template.New(name).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s template: %w", name, err)
@@ -125,6 +125,7 @@ func (a *Admin) Register(mux *http.ServeMux) {
 	m.Handle("POST /admin/apps/{app}/keys/{key}", a.authed(a.updateKey))
 	m.Handle("POST /admin/apps/{app}/keys/{key}/revoke", a.authed(a.revokeKey))
 	a.registerBilling(m)
+	a.registerWebhooks(m)
 
 	// Reject cross-site form posts (CSRF) and keep secrets out of caches.
 	protected := http.NewCrossOriginProtection().Handler(m)
@@ -186,6 +187,8 @@ var flashes = map[string]string{
 	"invoice-created":  "Invoice created. Send the client the pay link below.",
 	"payment-recorded": "Payment recorded.",
 	"invoice-voided":   "Invoice voided.",
+	"webhook-retry":    "Queued. The worker will send it within a few seconds.",
+	"webhook-test":     "Test event queued. It will appear below once sent.",
 }
 
 func (a *Admin) render(w http.ResponseWriter, status int, name string, data any) {
@@ -294,8 +297,9 @@ func parseAppForm(r *http.Request) (appForm, store.AppInput, error) {
 
 type appsView struct {
 	base
-	Apps []store.AppSummary
-	Form appForm
+	Apps   []store.AppSummary
+	Failed map[string]int // failed webhook deliveries per app
+	Form   appForm
 }
 
 func (a *Admin) listApps(w http.ResponseWriter, r *http.Request) {
@@ -308,7 +312,12 @@ func (a *Admin) renderApps(w http.ResponseWriter, r *http.Request, status int, f
 		a.fail(w, r, err)
 		return
 	}
-	v := appsView{base: a.base(r, "Apps"), Apps: apps, Form: form}
+	failed, err := a.store.FailedDeliveryCounts(r.Context())
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	v := appsView{base: a.base(r, "Apps"), Apps: apps, Failed: failed, Form: form}
 	v.Error = errMsg
 	a.render(w, status, "apps", v)
 }
