@@ -1,0 +1,53 @@
+// Package config loads ledger's settings from the environment.
+package config
+
+import (
+	"fmt"
+	"net/url"
+	"os"
+	"strconv"
+)
+
+type Config struct {
+	DatabaseURL  string
+	Port         int
+	PublicURL    string // base URL for pay links and Stripe redirects
+	BusinessName string // shown on invoices and the pay page
+
+	// Optional: a blank value hides that payment option.
+	StripeSecretKey     string
+	StripeWebhookSecret string
+	VenmoHandle         string
+}
+
+func Load() (Config, error) {
+	c := Config{
+		DatabaseURL:         get("DATABASE_URL", "postgres://ledger:ledger@localhost:5433/ledger"),
+		PublicURL:           get("PUBLIC_URL", "http://localhost:8787"),
+		BusinessName:        get("BUSINESS_NAME", "Ledger"),
+		StripeSecretKey:     os.Getenv("STRIPE_SECRET_KEY"),
+		StripeWebhookSecret: os.Getenv("STRIPE_WEBHOOK_SECRET"),
+		VenmoHandle:         os.Getenv("VENMO_HANDLE"),
+	}
+
+	port, err := strconv.Atoi(get("PORT", "8787"))
+	if err != nil {
+		return c, fmt.Errorf("PORT: %w", err)
+	}
+	c.Port = port
+
+	if u, err := url.Parse(c.PublicURL); err != nil || u.Scheme == "" || u.Host == "" {
+		return c, fmt.Errorf("PUBLIC_URL must be an absolute URL, got %q", c.PublicURL)
+	}
+	return c, nil
+}
+
+func (c Config) StripeEnabled() bool { return c.StripeSecretKey != "" }
+func (c Config) VenmoEnabled() bool  { return c.VenmoHandle != "" }
+
+func get(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
