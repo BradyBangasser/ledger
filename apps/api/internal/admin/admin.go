@@ -89,6 +89,12 @@ func New(st *store.Store, cfg Config) (*Admin, error) {
 	}
 	funcs["has"] = func(list []string, s string) bool { return slices.Contains(list, s) }
 	funcs["initials"] = initials
+	funcs["contact"] = func(b store.Brand) string {
+		if c := joinNonEmpty(" · ", b.Email, b.Phone, b.Website); c != "" {
+			return c
+		}
+		return "No contact details"
+	}
 	funcs["inc"] = func(n int) int { return n + 1 }
 	funcs["bytes"] = humanBytes
 	for _, name := range []string{"login", "overview", "apps", "app", "key_created", "key_edit", "error",
@@ -237,8 +243,9 @@ var flashes = map[string]string{
 	"file-deleted":     "File deleted.",
 	"invoice-saved":    "Invoice updated.",
 	"credit-applied":   "Credit applied.",
-	"logo-saved":       "Logo updated. It now appears on your invoices.",
-	"logo-removed":     "Logo removed.",
+	"brand-saved":      "Profile saved.",
+	"brand-default":    "Default profile updated.",
+	"brand-deleted":    "Profile deleted.",
 }
 
 func (a *Admin) render(w http.ResponseWriter, status int, name string, data any) {
@@ -327,14 +334,16 @@ func safeNext(next string) string {
 type appForm struct {
 	Name       string
 	WebhookURL string
+	BrandID    string
 }
 
 func parseAppForm(r *http.Request) (appForm, store.AppInput, error) {
 	f := appForm{
 		Name:       strings.TrimSpace(r.PostFormValue("name")),
 		WebhookURL: strings.TrimSpace(r.PostFormValue("webhook_url")),
+		BrandID:    r.PostFormValue("brand"),
 	}
-	in := store.AppInput{Name: f.Name}
+	in := store.AppInput{Name: f.Name, BrandID: f.BrandID}
 	if f.Name == "" {
 		return f, in, errors.New("Name is required.")
 	}
@@ -410,6 +419,7 @@ type appView struct {
 	KeyForm       keyForm
 	KeyError      string
 	KeyDialog     bool // reopen the new-key dialog after a validation error
+	Brands        []store.Brand
 }
 
 func (a *Admin) loadAppView(r *http.Request) (appView, error) {
@@ -423,7 +433,8 @@ func (a *Admin) loadAppView(r *http.Request) (appView, error) {
 		return appView{}, err
 	}
 	v := appView{base: a.base(r, app.Name), App: app, Keys: keys, KeyForm: defaultKeyForm()}
-	v.Settings = appForm{Name: app.Name}
+	v.Settings = appForm{Name: app.Name, BrandID: app.BrandID}
+	v.Brands = a.brandOptions(r)
 	if app.WebhookURL != nil {
 		v.Settings.WebhookURL = *app.WebhookURL
 	}

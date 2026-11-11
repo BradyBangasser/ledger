@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>{{.BusinessName}} - Invoice {{.Invoice.Label}}{{if gt .Invoice.Revision 1}} (rev {{.Invoice.Revision}}){{end}} - {{.Invoice.Client.Name}}</title>
+<title>{{.Brand.Name}} - Invoice {{.Invoice.Label}}{{if gt .Invoice.Revision 1}} (rev {{.Invoice.Revision}}){{end}} - {{.Invoice.Client.Name}}</title>
 <link rel="stylesheet" href="{{asset "base.css"}}">
 <link rel="stylesheet" href="{{asset "pay.css"}}">
 </head>
@@ -12,7 +12,7 @@
 {{$i := .Invoice}}{{$open := eq (print $i.Status) "open"}}
 <main class="pay">
   <div class="pay-top no-print">
-    <span class="from">{{.BusinessName}}</span>
+    <span class="from">{{.Brand.Name}}</span>
     <button type="button" class="btn btn-sm" onclick="window.print()">{{icon "printer"}}<span>Print or save PDF</span></button>
   </div>
 
@@ -51,7 +51,7 @@
     </div>
     {{end}}
     {{else}}
-    <div class="pay-hint" style="text-align: left">Contact {{.BusinessName}}{{if .BusinessEmail}} at <a href="mailto:{{.BusinessEmail}}">{{.BusinessEmail}}</a>{{end}} to arrange payment.</div>
+    <div class="pay-hint" style="text-align: left">Contact {{.Brand.Name}}{{with .Brand.Email}} at <a href="mailto:{{.}}">{{.}}</a>{{end}} to arrange payment.</div>
     {{end}}
   {{else if eq (print $i.Status) "paid"}}
     <div class="pay-state paid"><span class="mark">{{icon "check"}}</span>
@@ -62,9 +62,9 @@
   {{end}}
   </section>
 
-  {{template "invoice_doc" dict "Invoice" $i "BusinessName" .BusinessName "BusinessEmail" .BusinessEmail "LogoURL" .LogoURL "Overdue" .Overdue}}
+  {{template "invoice_doc" dict "Invoice" $i "Overdue" .Overdue}}
 
-  <p class="pay-foot no-print">Questions? Contact {{.BusinessName}}{{if .BusinessEmail}} at <a href="mailto:{{.BusinessEmail}}">{{.BusinessEmail}}</a>{{end}}.</p>
+  <p class="pay-foot no-print">Questions? Contact {{.Brand.Name}}{{with .Brand.Email}} at <a href="mailto:{{.}}">{{.}}</a>{{end}}.</p>
 </main>
 <script>
 // Chrome names a saved PDF after the page title, so swap in a space-free name while printing.

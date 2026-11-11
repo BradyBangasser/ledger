@@ -1,17 +1,22 @@
 {{/*
   invoice_doc renders an invoice as a document. Expects a dict with:
-    Invoice (store.Invoice), BusinessName, BusinessEmail, LogoURL (string), Overdue (bool)
+    Invoice (store.Invoice, including its Brand), Overdue (bool)
 */}}
-{{define "invoice_doc"}}{{$i := .Invoice}}{{$open := eq (print $i.Status) "open"}}
+{{define "invoice_doc"}}{{$i := .Invoice}}{{$b := $i.Brand}}{{$open := eq (print $i.Status) "open"}}
 <article class="doc">
-  {{if .LogoURL}}<img class="doc-watermark" src="{{.LogoURL}}" alt="" aria-hidden="true">{{end}}
+  {{if $b.LogoURL}}<img class="doc-watermark" src="{{$b.LogoURL}}" alt="" aria-hidden="true">{{end}}
   {{if eq (print $i.Status) "paid"}}<div class="doc-stamp doc-stamp-paid" aria-hidden="true">Paid</div>
   {{else if eq (print $i.Status) "void"}}<div class="doc-stamp doc-stamp-void" aria-hidden="true">Void</div>{{end}}
   <header class="doc-head">
     <div class="doc-brand">
-      {{if .LogoURL}}<img class="doc-logo" src="{{.LogoURL}}" alt="{{.BusinessName}}">{{end}}
-      <div class="doc-from">{{.BusinessName}}</div>
-      {{if .BusinessEmail}}<div class="doc-from-sub">{{.BusinessEmail}}</div>{{end}}
+      {{if $b.LogoURL}}<img class="doc-logo" src="{{$b.LogoURL}}" alt="{{$b.Name}}">{{end}}
+      <div class="doc-from">{{$b.Name}}</div>
+      <div class="doc-from-sub">
+        {{with $b.Address}}<div class="doc-address">{{.}}</div>{{end}}
+        {{with $b.Email}}<div>{{.}}</div>{{end}}
+        {{with $b.Phone}}<div>{{.}}</div>{{end}}
+        {{with $b.Website}}<div>{{.}}</div>{{end}}
+      </div>
     </div>
     <div class="doc-title">
       <h1>Invoice</h1>

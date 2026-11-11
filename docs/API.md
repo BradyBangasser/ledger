@@ -31,7 +31,7 @@ Each key has **scopes**. A request missing the needed scope gets `403 insufficie
 |---|---|
 | `clients:read` | `GET /v1/clients`, `GET /v1/clients/{ref}` |
 | `clients:write` | `PUT /v1/clients/{ref}` |
-| `invoices:read` | `GET /v1/invoices`, `GET /v1/invoices/{id}` |
+| `invoices:read` | `GET /v1/invoices`, `GET /v1/invoices/{id}`, `GET /v1/brands` |
 | `invoices:write` | `POST /v1/invoices`, `PATCH /v1/invoices/{id}`, `POST /v1/invoices/{id}/void` |
 | `payments:write` | `POST /v1/invoices/{id}/payments` |
 
@@ -139,10 +139,12 @@ GET /v1/clients?q=smith&limit=50&starting_after={id}
 {
   "id": "c1d2…",
   "number": 1001,
-  "code": "7KQ49XWM",
-  "label": "INV-7KQ4-9XWM",
+  "code": "7KQ49XWM2HD4",
+  "label": "INV-7KQ4-9XWM-2HD4",
   "revision": 1,
   "client": { "id": "5b7d…", "external_ref": "person-42", "name": "Sam Smith", "email": "sam@example.com" },
+  "brand": { "id": "a91c…", "name": "Boozasser Brew Club", "email": "club@boozasser.dev", "phone": null,
+             "website": "https://boozasser.dev", "address": null, "logo_url": "https://invoices.bangasser.dev/branding/a91c…/logo?v=…", "is_default": false },
   "external_ref": "order-881",
   "status": "open",
   "currency": "usd",
@@ -172,8 +174,9 @@ GET /v1/clients?q=smith&limit=50&starting_after={id}
 |---|---|
 | `status` | `open` → `paid` once payments and credits cover the total, or `open` → `void`. Paid and void are final. Open invoices can be edited in the admin UI, which sends `invoice.updated`. |
 | `amount_due_cents` | `total_cents − amount_paid_cents` while open; `0` once paid or void |
-| `label` | The invoice ID to show people, e.g. `INV-7KQ4-9XWM`. Built from a random `code` so it doesn't reveal how many invoices exist; unique across all apps. It's also what clients put in their Venmo note. `number` is an internal sequence; don't show it. |
+| `label` | The invoice ID to show people, e.g. `INV-7KQ4-9XWM-2HD4`. Built from a random `code` so it doesn't reveal how many invoices exist; unique across all apps. It's also what clients put in their Venmo note. `number` is an internal sequence; don't show it. |
 | `revision` | Starts at 1 and goes up every time the invoice is edited. |
+| `brand` | The business profile the invoice is from: the name, contact details and logo shown on it. See [Business profiles](#business-profiles). |
 | `pay_url` | Ledger's hosted pay page. Send it to the client. It is secret: anyone with the link can see the invoice. |
 | `lines`, `payments` | Left out of list responses, and when empty |
 
@@ -198,6 +201,7 @@ POST /v1/invoices
 | Field | |
 |---|---|
 | `client_ref` | Required. The client's `external_ref`. Create the client first with `PUT /v1/clients/{ref}`. |
+| `brand_id` | Optional. Which business profile the invoice is from. Defaults to your app's profile (set in the admin UI), then the default profile. |
 | `lines` | Required. 1–100 lines. `quantity` is 1–100000. `unit_amount_cents` may be negative (discounts), but the total must be more than zero. |
 | `external_ref` | Optional, but recommended. Your id for this invoice (e.g. an order id). It doubles as an idempotency key; see below. |
 | `memo` | Optional, up to 2000 characters. Shown to the client. |
@@ -244,6 +248,7 @@ can be cleared with `null`. `lines`, when present, replaces every line. Each edi
 |---|---|
 | `lines` | Same rules as on create. The new total can't be less than what's already been paid; if it equals it, the invoice becomes `paid`. |
 | `memo`, `due_date` | As on create, or `null` to clear |
+| `brand_id` | Switch the business profile |
 | `if_revision` | Optional. The edit fails with `409` unless the invoice is still at this revision, so you don't overwrite a change made in the admin UI. |
 
 Paid and void invoices return `409`.
@@ -257,6 +262,17 @@ POST /v1/invoices/{id}/void
 Only an open invoice with **no payments** can be voided. Otherwise you get `409`. Voiding
 an already-void invoice returns it unchanged. Once void, the pay link shows the invoice as
 canceled.
+
+## Business profiles
+
+Profiles are managed in the admin UI (**Settings**). List them to find an id for `brand_id`:
+
+```http
+GET /v1/brands
+```
+
+Needs `invoices:read`. Returns `{ "data": [brand, …], "has_more": false }`, default first.
+An invoice keeps the profile it was created with, even if your app's default changes later.
 
 ## Payments
 
@@ -383,7 +399,7 @@ away, so update your app's copy as soon as you rotate it.
    period id), then show or send the returned `pay_url`.
 3. **Handle webhooks:** on `invoice.paid`, mark the thing paid in your app. Find it by
    `data.invoice.external_ref`.
-4. **Venmo:** the pay page links to Venmo with the amount and `INV-7KQ4-9XWM` prefilled in the
+4. **Venmo:** the pay page links to Venmo with the amount and `INV-7KQ4-9XWM-2HD4` prefilled in the
    note. Venmo can't tell ledger about the payment, so record it in the admin UI or with
    `POST /v1/invoices/{id}/payments` once you see it arrive.
 5. **Cancel:** if the charge no longer applies, `POST /v1/invoices/{id}/void`.

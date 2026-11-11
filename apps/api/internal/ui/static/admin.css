@@ -328,3 +328,17 @@ label.btn input[hidden] { display: none; }
 .event-summary { overflow-wrap: anywhere; }
 .event-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--text-3); font-size: 12.5px; margin-top: 1px; }
 .event-meta .actor { color: var(--text-2); font-weight: 500; }
+
+/* ---- business profiles ---- */
+.brand-list { list-style: none; margin: 0; padding: 0; }
+.brand-list li { display: flex; gap: 16px; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.brand-list li:last-child { border-bottom: 0; }
+.brand-list .what { flex: 1; min-width: 180px; }
+.brand-list .primary { font-weight: 600; display: flex; gap: 8px; align-items: center; }
+.brand-list .secondary { color: var(--text-3); font-size: 12.5px; }
+.brand-logo { display: grid; place-items: center; width: 120px; height: 48px; padding: 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); flex: none; overflow: hidden; }
+.brand-logo img, .logo-preview img { width: 100%; height: 100%; object-fit: contain; }
+.logo-preview { overflow: hidden; }
+.brand-list .row-actions { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.brand-list .row-actions form { margin: 0; }
+.check { display: flex; gap: 8px; align-items: center; font-weight: 400; }

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bbangasser/ledger/apps/api/internal/files"
@@ -15,37 +16,56 @@ import (
 
 func (a *Admin) registerSettings(m *http.ServeMux) {
 	m.Handle("GET /admin/settings", a.authed(a.settingsPage))
-	m.Handle("POST /admin/settings/logo", a.authed(a.uploadLogo))
-	m.Handle("POST /admin/settings/logo/delete", a.authed(a.removeLogo))
+	m.Handle("POST /admin/settings/brands", a.authed(a.saveBrand))
+	m.Handle("POST /admin/settings/brands/{brand}", a.authed(a.saveBrand))
+	m.Handle("POST /admin/settings/brands/{brand}/default", a.authed(a.makeDefaultBrand))
+	m.Handle("POST /admin/settings/brands/{brand}/delete", a.authed(a.deleteBrand))
 }
 
-// LogoURL is the public URL of the current logo, or "" when there isn't one.
-func LogoURL(l *store.Logo) string {
-	if l == nil {
-		return ""
+type brandForm struct {
+	ID, Name, Email, Phone, Website, Address string
+}
+
+func brandFormFrom(b store.Brand) brandForm {
+	d := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return *p
 	}
-	return "/branding/logo?v=" + l.Version
+	return brandForm{b.ID, b.Name, d(b.Email), d(b.Phone), d(b.Website), d(b.Address)}
 }
 
 type settingsView struct {
 	base
-	BusinessEmail string
-	PublicURL     string
-	LogoURL       string
+	Brands     []store.Brand
+	Forms      map[string]brandForm // edit forms keyed by brand id; "" is the new-profile form
+	OpenDialog string               // dialog to reopen after a validation error
+	PublicURL  string
 }
 
 func (a *Admin) settingsPage(w http.ResponseWriter, r *http.Request) {
-	a.renderSettings(w, r, http.StatusOK, "")
+	a.renderSettings(w, r, http.StatusOK, brandForm{}, "")
 }
 
-func (a *Admin) renderSettings(w http.ResponseWriter, r *http.Request, status int, errMsg string) {
-	logo, err := a.store.GetLogo(r.Context())
+func (a *Admin) renderSettings(w http.ResponseWriter, r *http.Request, status int, failed brandForm, errMsg string) {
+	brands, err := a.store.ListBrands(r.Context())
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	v := settingsView{base: a.base(r, "Settings"), BusinessEmail: a.businessEmail, PublicURL: a.publicURL, LogoURL: LogoURL(logo)}
-	v.Error = errMsg
+	v := settingsView{base: a.base(r, "Settings"), Brands: brands, Forms: map[string]brandForm{"": {}}, PublicURL: a.publicURL}
+	for _, b := range brands {
+		v.Forms[b.ID] = brandFormFrom(b)
+	}
+	if errMsg != "" {
+		v.Error = errMsg
+		v.Forms[failed.ID] = failed
+		v.OpenDialog = "brand-dialog-" + failed.ID
+		if failed.ID == "" {
+			v.OpenDialog = "brand-dialog-new"
+		}
+	}
 	a.render(w, status, "settings", v)
 }
 
@@ -53,59 +73,138 @@ const maxLogo = 2 << 20
 
 var logoTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/webp": true, "image/svg+xml": true}
 
-func (a *Admin) uploadLogo(w http.ResponseWriter, r *http.Request) {
+// saveBrand creates (no {brand} in the path) or updates a profile, including its logo.
+func (a *Admin) saveBrand(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxLogo+(1<<20))
+	form := brandForm{ID: r.PathValue("brand")}
+	fail := func(msg string) { a.renderSettings(w, r, http.StatusUnprocessableEntity, form, msg) }
 	if err := r.ParseMultipartForm(maxLogo); err != nil {
-		a.renderSettings(w, r, http.StatusUnprocessableEntity, "The logo must be 2 MB or smaller.")
+		fail("The logo must be 2 MB or smaller.")
 		return
 	}
 	defer r.MultipartForm.RemoveAll()
-	src, fh, err := r.FormFile("logo")
-	if err != nil {
-		a.renderSettings(w, r, http.StatusUnprocessableEntity, "Choose an image file.")
-		return
-	}
-	defer src.Close()
-	data, err := io.ReadAll(io.LimitReader(src, maxLogo+1))
-	if err != nil || len(data) > maxLogo {
-		a.renderSettings(w, r, http.StatusUnprocessableEntity, "The logo must be 2 MB or smaller.")
-		return
-	}
-	ctype := sniff(fh.Filename, data)
-	if !logoTypes[ctype] {
-		a.renderSettings(w, r, http.StatusUnprocessableEntity, fmt.Sprintf("Use a PNG, JPEG, WebP or SVG image (that file looks like %s).", ctype))
-		return
-	}
+	form.Name, form.Email, form.Phone = r.FormValue("name"), r.FormValue("email"), r.FormValue("phone")
+	form.Website, form.Address = r.FormValue("website"), r.FormValue("address")
+	in := store.BrandInput{Name: form.Name, Email: optional(form.Email), Phone: optional(form.Phone),
+		Website: optional(form.Website), Address: optional(form.Address)}
 
-	key := files.NewKey("branding")
-	if err := a.files.Put(r.Context(), key, bytes.NewReader(data)); err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	prev, err := a.store.SetLogo(r.Context(), &store.Logo{
-		StorageKey: key, ContentType: ctype, Version: strconv.FormatInt(time.Now().UnixNano(), 36),
-	})
-	if err != nil {
-		_ = a.files.Delete(r.Context(), key)
-		a.fail(w, r, err)
-		return
-	}
-	if prev != nil {
-		if err := a.files.Delete(r.Context(), prev.StorageKey); err != nil {
-			slog.Warn("delete old logo", "key", prev.StorageKey, "err", err)
+	// Read and check the logo before saving anything.
+	var logo []byte
+	var logoType string
+	if src, fh, err := r.FormFile("logo"); err == nil {
+		defer src.Close()
+		logo, err = io.ReadAll(io.LimitReader(src, maxLogo+1))
+		if err != nil || len(logo) > maxLogo {
+			fail("The logo must be 2 MB or smaller.")
+			return
+		}
+		if logoType = sniff(fh.Filename, logo); !logoTypes[logoType] {
+			fail(fmt.Sprintf("Use a PNG, JPEG, WebP or SVG logo (that file looks like %s).", logoType))
+			return
 		}
 	}
-	redirect(w, r, "/admin/settings", "logo-saved")
-}
 
-func (a *Admin) removeLogo(w http.ResponseWriter, r *http.Request) {
-	prev, err := a.store.SetLogo(r.Context(), nil)
+	var err error
+	if form.ID == "" {
+		var b store.Brand
+		b, err = a.store.CreateBrand(r.Context(), in)
+		form.ID = b.ID
+	} else {
+		err = a.store.UpdateBrand(r.Context(), form.ID, in)
+	}
+	if msg, ok := inputMessage(err); ok {
+		if r.PathValue("brand") == "" {
+			form.ID = ""
+		}
+		fail(msg)
+		return
+	}
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	if prev != nil {
-		_ = a.files.Delete(r.Context(), prev.StorageKey)
+
+	switch {
+	case logo != nil:
+		key := files.NewKey("branding/" + form.ID)
+		if err := a.files.Put(r.Context(), key, bytes.NewReader(logo)); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		prev, err := a.store.SetBrandLogo(r.Context(), form.ID, key, logoType, strconv.FormatInt(time.Now().UnixNano(), 36))
+		if err != nil {
+			_ = a.files.Delete(r.Context(), key)
+			a.fail(w, r, err)
+			return
+		}
+		a.deleteStored(r, prev)
+	case r.FormValue("remove_logo") != "":
+		prev, err := a.store.SetBrandLogo(r.Context(), form.ID, "", "", "")
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		a.deleteStored(r, prev)
 	}
-	redirect(w, r, "/admin/settings", "logo-removed")
+	redirect(w, r, "/admin/settings", "brand-saved")
+}
+
+func (a *Admin) deleteStored(r *http.Request, key string) {
+	if key == "" {
+		return
+	}
+	if err := a.files.Delete(r.Context(), key); err != nil {
+		slog.Warn("delete stored file", "key", key, "err", err)
+	}
+}
+
+func (a *Admin) makeDefaultBrand(w http.ResponseWriter, r *http.Request) {
+	if err := a.store.SetDefaultBrand(r.Context(), r.PathValue("brand")); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/admin/settings", "brand-default")
+}
+
+func (a *Admin) deleteBrand(w http.ResponseWriter, r *http.Request) {
+	key, err := a.store.DeleteBrand(r.Context(), r.PathValue("brand"))
+	if msg, ok := inputMessage(err); ok {
+		brands, lerr := a.store.ListBrands(r.Context())
+		if lerr != nil {
+			a.fail(w, r, lerr)
+			return
+		}
+		v := settingsView{base: a.base(r, "Settings"), Brands: brands, Forms: map[string]brandForm{"": {}}, PublicURL: a.publicURL}
+		for _, b := range brands {
+			v.Forms[b.ID] = brandFormFrom(b)
+		}
+		v.Error = msg
+		a.render(w, http.StatusConflict, "settings", v)
+		return
+	}
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.deleteStored(r, key)
+	redirect(w, r, "/admin/settings", "brand-deleted")
+}
+
+// brandOptions lists profiles for "From" pickers.
+func (a *Admin) brandOptions(r *http.Request) []store.Brand {
+	brands, err := a.store.ListBrands(r.Context())
+	if err != nil {
+		slog.Error("list brands", "err", err)
+	}
+	return brands
+}
+
+func joinNonEmpty(sep string, parts ...*string) string {
+	var out []string
+	for _, p := range parts {
+		if p != nil && *p != "" {
+			out = append(out, *p)
+		}
+	}
+	return strings.Join(out, sep)
 }

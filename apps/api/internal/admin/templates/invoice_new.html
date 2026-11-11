@@ -69,6 +69,14 @@
     <section class="card">
       <div class="card-head"><h2>Details</h2></div>
       <div class="card-body">
+        {{if .Brands}}
+        <div class="field" style="max-width: 360px"><label for="brand">From</label>
+          <select id="brand" name="brand">
+            {{if not .Editing}}<option value="">Automatic: the app's profile, otherwise the default</option>{{end}}
+            {{range .Brands}}<option value="{{.ID}}"{{if eq .ID $.Form.BrandID}} selected{{end}}>{{.Name}}{{if .IsDefault}} (default){{end}}</option>{{end}}
+          </select>
+          <span class="help">The business name, contact details and logo shown on the invoice. <a href="/admin/settings">Manage profiles</a></span></div>
+        {{end}}
         <div class="field" style="max-width: 220px"><label for="due_date">Due date <span class="help">optional</span></label>
           <input type="date" id="due_date" name="due_date" value="{{.Form.DueDate}}"></div>
         <div class="field"><label for="memo">Notes <span class="help">optional, shown on the invoice</span></label>

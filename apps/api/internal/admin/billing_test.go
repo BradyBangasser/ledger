@@ -63,6 +63,19 @@ func (h *harness) upload(path, field, filename string, data []byte) (int, string
 	return h.do(h.c.Post(h.srv.URL+path, mw.FormDataContentType(), &buf))
 }
 
+func (h *harness) uploadForm(path string, fields map[string]string, field, filename string, data []byte) (int, string, string) {
+	h.t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, v := range fields {
+		mw.WriteField(k, v)
+	}
+	fw, _ := mw.CreateFormFile(field, filename)
+	fw.Write(data)
+	mw.Close()
+	return h.do(h.c.Post(h.srv.URL+path, mw.FormDataContentType(), &buf))
+}
+
 func (h *harness) get(path string) (int, string, string) {
 	h.t.Helper()
 	return h.do(h.c.Get(h.srv.URL + path))
@@ -351,16 +364,18 @@ func TestProfilesFilesAndLogo(t *testing.T) {
 		t.Fatalf("deleted file: %d", status)
 	}
 
-	// Logo: non-images are rejected; a PNG shows in settings.
-	if status, _, body := h.upload("/admin/settings/logo", "logo", "logo.txt", []byte("hello")); status != 422 || !strings.Contains(body, "Use a PNG") {
+	// Business profiles: create one with a logo; non-images are rejected.
+	if status, _, body := h.uploadForm("/admin/settings/brands", map[string]string{"name": "Club"}, "logo", "logo.txt", []byte("hello")); status != 422 || !strings.Contains(body, "Use a PNG") {
 		t.Fatalf("bad logo: %d", status)
 	}
 	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89")
-	if _, _, body := h.upload("/admin/settings/logo", "logo", "logo.png", png); !strings.Contains(body, "Logo updated") || !strings.Contains(body, "/branding/logo?v=") {
-		t.Fatal("logo upload")
+	_, _, body = h.uploadForm("/admin/settings/brands", map[string]string{"name": "Brew Club", "email": "club@example.com"}, "logo", "logo.png", png)
+	if !strings.Contains(body, "Profile saved") || !strings.Contains(body, "Brew Club") || !strings.Contains(body, "/logo?v=") {
+		t.Fatal("profile with logo")
 	}
-	if logo, _ := st.GetLogo(ctx); logo == nil || logo.ContentType != "image/png" {
-		t.Fatalf("logo setting: %+v", logo)
+	brands, _ := st.ListBrands(ctx)
+	if len(brands) != 1 || !brands[0].IsDefault || brands[0].LogoType != "image/png" {
+		t.Fatalf("brands: %+v", brands)
 	}
 }
 

@@ -61,6 +61,7 @@ func (a *API) listClients(w http.ResponseWriter, r *http.Request, p store.Princi
 // ---- invoices ----
 
 type invoiceBody struct {
+	BrandID     string            `json:"brand_id"`
 	ExternalRef *string           `json:"external_ref"`
 	ClientRef   string            `json:"client_ref"`
 	Currency    string            `json:"currency"`
@@ -75,7 +76,7 @@ func (a *API) createInvoice(w http.ResponseWriter, r *http.Request, p store.Prin
 		return
 	}
 	inv, created, err := a.store.CreateInvoice(r.Context(), p.AppID, store.InvoiceInput{
-		ExternalRef: body.ExternalRef, ClientRef: body.ClientRef, Currency: body.Currency,
+		BrandID: body.BrandID, ExternalRef: body.ExternalRef, ClientRef: body.ClientRef, Currency: body.Currency,
 		Memo: body.Memo, DueDate: body.DueDate, Lines: body.Lines,
 	})
 	if err != nil {
@@ -241,8 +242,13 @@ func (a *API) updateInvoice(w http.ResponseWriter, r *http.Request, p store.Prin
 			err = dec.Decode(&edit.Lines)
 		case "if_revision":
 			err = json.Unmarshal(v, &edit.IfRevision)
+		case "brand_id":
+			var id string
+			if err = json.Unmarshal(v, &id); err == nil {
+				edit.BrandID = &id
+			}
 		default:
-			writeError(w, http.StatusBadRequest, "invalid_json", fmt.Sprintf("unknown field %q; you can change memo, due_date and lines", k))
+			writeError(w, http.StatusBadRequest, "invalid_json", fmt.Sprintf("unknown field %q; you can change memo, due_date, lines and brand_id", k))
 			return
 		}
 		if err != nil {
@@ -256,4 +262,14 @@ func (a *API) updateInvoice(w http.ResponseWriter, r *http.Request, p store.Prin
 		return
 	}
 	writeJSON(w, http.StatusOK, inv)
+}
+
+// listBrands returns the business profiles invoices can be sent from.
+func (a *API) listBrands(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	brands, err := a.store.ListBrands(r.Context())
+	if err != nil {
+		storeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page(brands, false))
 }

@@ -27,12 +27,13 @@ const (
 type Invoice struct {
 	ID              string        `json:"id"`
 	Number          int           `json:"number"` // internal sequence; show Label to people
-	Code            string        `json:"code"`   // random, e.g. 7KQ49XWM
-	Label           string        `json:"label"`  // INV-7KQ4-9XWM
+	Code            string        `json:"code"`   // random, e.g. 7KQ49XWM2HD4
+	Label           string        `json:"label"`  // INV-7KQ4-9XWM-2HD4
 	Revision        int           `json:"revision"`
 	AppID           string        `json:"-"` // empty for direct invoices
 	AppName         string        `json:"-"`
 	Client          InvoiceClient `json:"client"`
+	Brand           Brand         `json:"brand"` // who the invoice is from
 	ExternalRef     *string       `json:"external_ref"`
 	Status          InvoiceStatus `json:"status"`
 	Currency        string        `json:"currency"`
@@ -123,16 +124,22 @@ type querier interface {
 const invoiceSelect = `
 	SELECT i.id, i.number, coalesce(i.app_id::text, ''), coalesce(a.name, ''), c.id, c.external_ref, c.name, c.email,
 	       i.external_ref, i.status::text, i.currency, i.total_cents, i.amount_paid_cents,
-	       i.memo, i.due_date::text, i.pay_token, i.created_at, i.paid_at, i.voided_at, i.code, i.revision
+	       i.memo, i.due_date::text, i.pay_token, i.created_at, i.paid_at, i.voided_at, i.code, i.revision,
+	       coalesce(b.id::text, ''), coalesce(b.name, ''), b.email, b.phone, b.website, b.address,
+	       coalesce(b.logo_key, ''), coalesce(b.logo_type, ''), coalesce(b.logo_version, ''), coalesce(b.is_default, false)
 	FROM invoices i
 	JOIN clients c ON c.id = i.client_id
-	LEFT JOIN apps a ON a.id = i.app_id`
+	LEFT JOIN apps a ON a.id = i.app_id
+	LEFT JOIN brands b ON b.id = coalesce(i.brand_id, (SELECT id FROM brands WHERE is_default))`
 
 func (s *Store) scanInvoice(row interface{ Scan(...any) error }) (Invoice, error) {
 	var i Invoice
 	err := row.Scan(&i.ID, &i.Number, &i.AppID, &i.AppName, &i.Client.ID, &i.Client.ExternalRef, &i.Client.Name, &i.Client.Email,
 		&i.ExternalRef, &i.Status, &i.Currency, &i.TotalCents, &i.AmountPaidCents,
-		&i.Memo, &i.DueDate, &i.PayToken, &i.CreatedAt, &i.PaidAt, &i.VoidedAt, &i.Code, &i.Revision)
+		&i.Memo, &i.DueDate, &i.PayToken, &i.CreatedAt, &i.PaidAt, &i.VoidedAt, &i.Code, &i.Revision,
+		&i.Brand.ID, &i.Brand.Name, &i.Brand.Email, &i.Brand.Phone, &i.Brand.Website, &i.Brand.Address,
+		&i.Brand.LogoKey, &i.Brand.LogoType, &i.Brand.LogoVersion, &i.Brand.IsDefault)
+	s.finishBrand(&i.Brand)
 	if i.Status == InvoiceOpen {
 		i.AmountDueCents = i.TotalCents - i.AmountPaidCents
 	}
@@ -146,6 +153,7 @@ func (s *Store) scanInvoice(row interface{ Scan(...any) error }) (Invoice, error
 // ---- create ----
 
 type InvoiceInput struct {
+	BrandID     string  // business profile; defaults to the app's, then the default profile
 	ExternalRef *string // idempotency key
 	ClientRef   string  // the app's ref for the client (API)
 	ClientID    string  // or ledger's client id (admin)
@@ -293,13 +301,17 @@ func (s *Store) CreateInvoice(ctx context.Context, appID string, in InvoiceInput
 		return Invoice{}, false, err
 	}
 
+	brandID, err := brandFor(ctx, tx, appID, in.BrandID)
+	if err != nil {
+		return Invoice{}, false, err
+	}
 	var id string
 	err = tx.QueryRow(ctx, `
-		INSERT INTO invoices (app_id, client_id, external_ref, currency, total_cents, memo, due_date, pay_token, code)
-		VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8, $9)
+		INSERT INTO invoices (app_id, client_id, external_ref, currency, total_cents, memo, due_date, pay_token, code, brand_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10)
 		ON CONFLICT (app_id, external_ref) WHERE external_ref IS NOT NULL DO NOTHING
 		RETURNING id`,
-		nullable(appID), clientID, in.ExternalRef, in.Currency, total, in.Memo, in.DueDate, randomToken(24), newInvoiceCode()).Scan(&id)
+		nullable(appID), clientID, in.ExternalRef, in.Currency, total, in.Memo, in.DueDate, randomToken(24), newInvoiceCode(), brandID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// A concurrent request with the same external_ref won the race.
 		_ = tx.Rollback(ctx)
@@ -644,16 +656,19 @@ func nullable(s string) *string {
 
 // invoiceLabel formats a code for people: 7KQ49XWM -> INV-7KQ4-9XWM.
 func invoiceLabel(code string) string {
-	if len(code) == 8 {
-		return "INV-" + code[:4] + "-" + code[4:]
+	var b strings.Builder
+	b.WriteString("INV")
+	for i := 0; i < len(code); i += 4 {
+		b.WriteByte('-')
+		b.WriteString(code[i:min(i+4, len(code))])
 	}
-	return "INV-" + code
+	return b.String()
 }
 
-// newInvoiceCode returns 8 random Crockford base32 characters (40 bits; no I, L, O or U).
+// newInvoiceCode returns 12 random Crockford base32 characters (60 bits; no I, L, O or U).
 func newInvoiceCode() string {
 	const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-	b := make([]byte, 8)
+	b := make([]byte, 12)
 	_, _ = rand.Read(b)
 	for i := range b {
 		b[i] = alphabet[b[i]&31]
@@ -670,6 +685,8 @@ type InvoiceEdit struct {
 	Lines   []LineInput
 	// IfRevision, when set, makes the edit fail unless the invoice is still at that revision.
 	IfRevision int
+	// BrandID, when set, changes which business profile the invoice is from.
+	BrandID *string
 }
 
 // UpdateInvoice replaces an open invoice's lines, memo and due date and bumps its revision.
@@ -702,6 +719,15 @@ func (s *Store) UpdateInvoice(ctx context.Context, appID, id string, in InvoiceE
 	}
 	if total < paid {
 		return Invoice{}, invalid("lines", "the total can't be less than the %s already paid", money.Format(paid))
+	}
+	if in.BrandID != nil {
+		brandID, err := brandFor(ctx, tx, owner, *in.BrandID)
+		if err != nil {
+			return Invoice{}, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE invoices SET brand_id = $2 WHERE id = $1`, id, brandID); err != nil {
+			return Invoice{}, err
+		}
 	}
 
 	if _, err := tx.Exec(ctx, `
@@ -796,6 +822,9 @@ func describeEdit(before, after Invoice) string {
 	}
 	if deref(before.Memo) != deref(after.Memo) {
 		changes = append(changes, "notes")
+	}
+	if before.Brand.ID != after.Brand.ID {
+		changes = append(changes, "from "+after.Brand.Name)
 	}
 	summary := fmt.Sprintf("Revised %s to rev %d", after.Label, after.Revision)
 	if len(changes) > 0 {

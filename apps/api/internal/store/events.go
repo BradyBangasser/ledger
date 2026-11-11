@@ -139,7 +139,7 @@ var categoryActions = map[string]string{
 	"client":   `(e.action LIKE 'client.%' OR e.action LIKE 'relation.%' OR e.action LIKE 'file.%')`,
 	"app":      `(e.action LIKE 'app.%' OR e.action LIKE 'key.%')`,
 	"security": `(e.action LIKE 'admin.%')`,
-	"system":   `(e.action LIKE 'logo.%' OR e.action LIKE 'webhook.%')`,
+	"system":   `(e.action LIKE 'logo.%' OR e.action LIKE 'brand.%' OR e.action LIKE 'webhook.%')`,
 }
 
 // ListEvents returns events newest first, and whether more remain.
@@ -168,7 +168,7 @@ func (s *Store) ListEvents(ctx context.Context, f EventFilter) ([]Event, bool, e
 	rows, err := s.pool.Query(ctx, `
 		SELECT e.id, e.at, e.actor_kind, e.actor_name, e.action, e.summary,
 		       coalesce(e.invoice_id::text, ''), coalesce(e.client_id::text, ''), coalesce(e.app_id::text, ''), e.data,
-		       coalesce('INV-' || substr(i.code, 1, 4) || '-' || substr(i.code, 5), ''), coalesce(c.name, ''), coalesce(a.name, '')
+		       coalesce(i.code, ''), coalesce(c.name, ''), coalesce(a.name, '')
 		FROM events e
 		LEFT JOIN invoices i ON i.id = e.invoice_id
 		LEFT JOIN clients c ON c.id = e.client_id
@@ -180,6 +180,9 @@ func (s *Store) ListEvents(ctx context.Context, f EventFilter) ([]Event, bool, e
 		var e Event
 		err := r.Scan(&e.ID, &e.At, &e.Actor.Kind, &e.Actor.Name, &e.Action, &e.Summary,
 			&e.InvoiceID, &e.ClientID, &e.AppID, &e.Data, &e.InvoiceLabel, &e.ClientName, &e.AppName)
+		if e.InvoiceLabel != "" {
+			e.InvoiceLabel = invoiceLabel(e.InvoiceLabel)
+		}
 		return e, err
 	})
 	if err != nil {

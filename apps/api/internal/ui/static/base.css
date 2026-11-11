@@ -187,6 +187,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16
 .doc-logo { display: block; max-height: 44px; max-width: 200px; object-fit: contain; margin-bottom: 10px; }
 .doc-from { font-size: 14px; font-weight: 600; }
 .doc-from-sub { color: var(--text-2); }
+.doc-address { white-space: pre-line; }
 .doc-title { text-align: right; }
 .doc-title h1 { font-size: 20px; font-weight: 650; letter-spacing: -.01em; line-height: 1.2; }
 .doc-title .doc-number { color: var(--text-2); margin-top: 2px; }
@@ -250,3 +251,11 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16
   .doc-logo { max-height: 0.5in; }
   .doc-lines tr, .doc-payments tr { break-inside: avoid; }
 }
+
+input[type=file] { font: inherit; font-size: 13px; color: var(--text-2); max-width: 100%; }
+input[type=file]::file-selector-button {
+  margin-right: 10px; height: 30px; padding: 0 12px; cursor: pointer;
+  border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text);
+  font: inherit; font-weight: 500;
+}
+input[type=file]::file-selector-button:hover { background: var(--surface-2); }

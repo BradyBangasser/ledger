@@ -125,6 +125,7 @@ func (a *Admin) listInvoices(w http.ResponseWriter, r *http.Request) {
 type lineForm struct{ Description, Quantity, Price string }
 
 type invoiceForm struct {
+	BrandID  string // "" = automatic (the app's profile, else the default)
 	BillTo   string // "existing" or "new"
 	ClientID string
 	Name     string // for a new person
@@ -141,6 +142,7 @@ type clientGroup struct {
 
 type invoiceNewView struct {
 	base
+	Brands  []store.Brand
 	Groups  []clientGroup
 	Form    invoiceForm
 	Blank   lineForm       // template row for the line editor
@@ -174,7 +176,7 @@ func (a *Admin) renderNewInvoice(w http.ResponseWriter, r *http.Request, status 
 	if len(form.Lines) == 0 {
 		form.Lines = []lineForm{{}}
 	}
-	v := invoiceNewView{base: a.base(r, "New invoice"), Groups: groups, Form: form}
+	v := invoiceNewView{base: a.base(r, "New invoice"), Groups: groups, Form: form, Brands: a.brandOptions(r)}
 	v.Error = errMsg
 	a.render(w, status, "invoice_new", v)
 }
@@ -186,6 +188,7 @@ func (a *Admin) newInvoicePage(w http.ResponseWriter, r *http.Request) {
 func (a *Admin) createInvoice(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	form := invoiceForm{
+		BrandID:  r.PostForm.Get("brand"),
 		BillTo:   r.PostForm.Get("bill_to"),
 		ClientID: r.PostForm.Get("client"),
 		Name:     strings.TrimSpace(r.PostForm.Get("name")),
@@ -228,7 +231,7 @@ func (a *Admin) createInvoice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	in.ClientID = client.ID
+	in.ClientID, in.BrandID = client.ID, form.BrandID
 	inv, _, err := a.store.CreateInvoice(r.Context(), client.AppID, in)
 	if msg, ok := inputMessage(err); ok {
 		if form.BillTo == "new" { // keep the client picked on retry
@@ -290,45 +293,37 @@ type paymentForm struct{ Method, Amount, Note string }
 
 type invoiceView struct {
 	base
-	Events        []store.Event
-	MoreEvents    bool
-	Invoice       store.Invoice
-	Overdue       bool
-	PayURL        string
-	MailtoURL     string
-	BusinessEmail string
-	LogoURL       string
-	PayForm       paymentForm
-	PayDialog     bool
-	CreditForm    paymentForm
-	CreditDialog  bool
+	Events       []store.Event
+	MoreEvents   bool
+	Invoice      store.Invoice
+	Overdue      bool
+	PayURL       string
+	MailtoURL    string
+	PayForm      paymentForm
+	PayDialog    bool
+	CreditForm   paymentForm
+	CreditDialog bool
 }
 
 func (a *Admin) loadInvoiceView(r *http.Request) (invoiceView, error) {
-	inv, err := a.store.GetInvoice(r.Context(), "", r.PathValue("invoice"))
+	inv, err := a.getInvoice(r)
 	if err != nil {
 		return invoiceView{}, err
 	}
 	v := invoiceView{
-		base:          a.base(r, inv.Label),
-		Invoice:       inv,
-		Overdue:       inv.Overdue(a.now()),
-		PayURL:        a.publicURL + "/pay/" + inv.PayToken,
-		BusinessEmail: a.businessEmail,
-		PayForm:       paymentForm{Method: "venmo", Amount: money.Input(inv.AmountDueCents)},
-		CreditForm:    paymentForm{Method: "credit", Amount: money.Input(inv.AmountDueCents)},
+		base:       a.base(r, inv.Label),
+		Invoice:    inv,
+		Overdue:    inv.Overdue(a.now()),
+		PayURL:     a.publicURL + "/pay/" + inv.PayToken,
+		PayForm:    paymentForm{Method: "venmo", Amount: money.Input(inv.AmountDueCents)},
+		CreditForm: paymentForm{Method: "credit", Amount: money.Input(inv.AmountDueCents)},
 	}
-	logo, err := a.store.GetLogo(r.Context())
-	if err != nil {
-		return v, err
-	}
-	v.LogoURL = LogoURL(logo)
 	v.Events, v.MoreEvents, err = a.store.ListEvents(r.Context(), store.EventFilter{InvoiceID: inv.ID, Limit: 30})
 	if err != nil {
 		return v, err
 	}
 	if inv.Client.Email != nil && inv.Status == store.InvoiceOpen {
-		v.MailtoURL = mailto(*inv.Client.Email, inv, a.businessName, v.PayURL)
+		v.MailtoURL = mailto(*inv.Client.Email, inv, inv.Brand.Name, v.PayURL)
 	}
 	return v, nil
 }
@@ -438,7 +433,7 @@ func (a *Admin) editInvoicePage(w http.ResponseWriter, r *http.Request) {
 		redirect(w, r, "/admin/invoices/"+inv.ID, "")
 		return
 	}
-	form := invoiceForm{ClientID: inv.Client.ID}
+	form := invoiceForm{ClientID: inv.Client.ID, BrandID: inv.Brand.ID}
 	if inv.Memo != nil {
 		form.Memo = *inv.Memo
 	}
@@ -455,7 +450,7 @@ func (a *Admin) renderEditInvoice(w http.ResponseWriter, r *http.Request, status
 	if len(form.Lines) == 0 {
 		form.Lines = []lineForm{{}}
 	}
-	v := invoiceNewView{base: a.base(r, "Edit "+inv.Label), Form: form, Editing: &inv}
+	v := invoiceNewView{base: a.base(r, "Edit "+inv.Label), Form: form, Editing: &inv, Brands: a.brandOptions(r)}
 	v.Error = errMsg
 	a.render(w, status, "invoice_new", v)
 }
@@ -466,14 +461,18 @@ func (a *Admin) updateInvoice(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	form := invoiceForm{ClientID: inv.Client.ID, Memo: r.PostFormValue("memo"), DueDate: r.PostFormValue("due_date")}
+	form := invoiceForm{ClientID: inv.Client.ID, Memo: r.PostFormValue("memo"), DueDate: r.PostFormValue("due_date"), BrandID: r.PostFormValue("brand")}
 	var lines []store.LineInput
 	var msg string
 	if form.Lines, lines, msg = parseLines(r); msg != "" {
 		a.renderEditInvoice(w, r, http.StatusUnprocessableEntity, inv, form, msg)
 		return
 	}
-	_, err = a.store.UpdateInvoice(r.Context(), "", inv.ID, store.InvoiceEdit{Memo: &form.Memo, DueDate: &form.DueDate, Lines: lines})
+	edit := store.InvoiceEdit{Memo: &form.Memo, DueDate: &form.DueDate, Lines: lines}
+	if form.BrandID != "" {
+		edit.BrandID = &form.BrandID
+	}
+	_, err = a.store.UpdateInvoice(r.Context(), "", inv.ID, edit)
 	if msg, ok := inputMessage(err); ok {
 		a.renderEditInvoice(w, r, http.StatusUnprocessableEntity, inv, form, msg)
 		return
@@ -483,4 +482,17 @@ func (a *Admin) updateInvoice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirect(w, r, "/admin/invoices/"+inv.ID, "invoice-saved")
+}
+
+// getInvoice loads the invoice in the path, filling in the configured business when no
+// profile exists yet.
+func (a *Admin) getInvoice(r *http.Request) (store.Invoice, error) {
+	inv, err := a.store.GetInvoice(r.Context(), "", r.PathValue("invoice"))
+	if err == nil && inv.Brand.Name == "" {
+		inv.Brand.Name = a.businessName
+		if a.businessEmail != "" {
+			inv.Brand.Email = &a.businessEmail
+		}
+	}
+	return inv, err
 }

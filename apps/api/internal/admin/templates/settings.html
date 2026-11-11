@@ -1,38 +1,83 @@
 {{define "content"}}
-<div class="page-head"><div><h1>Settings</h1><p class="sub">How your invoices look to clients.</p></div></div>
+<div class="page-head">
+  <div><h1>Settings</h1><p class="sub">Who your invoices come from.</p></div>
+  <div class="actions"><button type="button" class="btn btn-primary" data-dialog="brand-dialog-new">{{icon "plus"}}New profile</button></div>
+</div>
 
-<div class="stack" style="max-width: 720px">
-  <section class="card">
-    <div class="card-head"><h2>Logo</h2><span class="sub">PNG, JPEG, WebP or SVG, up to 2 MB</span></div>
-    <div class="card-body">
-      {{if .Error}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
-      <div class="logo-row">
-        <div class="logo-preview">{{if .LogoURL}}<img src="{{.LogoURL}}" alt="Current logo">{{else}}<span class="faint">No logo</span>{{end}}</div>
-        <div class="stack" style="gap: 8px">
-          <form method="post" action="/admin/settings/logo" enctype="multipart/form-data" data-upload>
-            <label class="btn">{{icon "upload"}}<span>{{if .LogoURL}}Replace logo{{else}}Upload logo{{end}}</span>
-              <input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/svg+xml" required hidden></label>
-            <noscript><button class="btn btn-sm">Upload</button></noscript>
-          </form>
-          {{if .LogoURL}}
-          <form method="post" action="/admin/settings/logo/delete" data-confirm="Remove the logo?" data-confirm-body="Invoices will show just your business name." data-confirm-ok="Remove">
-            <button class="btn btn-ghost btn-danger btn-sm">Remove</button></form>
-          {{end}}
+{{if and .Error (not .OpenDialog)}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
+
+<section class="card">
+  <div class="card-head"><div><h2>Business profiles</h2>
+    <div class="sub">Each invoice shows one profile's name, contact details and logo. Apps can have their own; everything else uses the default.</div></div></div>
+  {{if .Brands}}
+  <ul class="brand-list">
+    {{range .Brands}}
+    <li>
+      <div class="brand-logo">{{if .LogoURL}}<img src="{{.LogoURL}}" alt="">{{else}}<span class="faint">No logo</span>{{end}}</div>
+      <div class="what">
+        <div class="primary">{{.Name}} {{if .IsDefault}}<span class="badge badge-active">Default</span>{{end}}</div>
+        <div class="secondary">{{contact .}}</div>
+      </div>
+      <div class="row-actions">
+        {{if not .IsDefault}}
+        <form method="post" action="/admin/settings/brands/{{.ID}}/default"><button class="btn btn-ghost btn-sm">Make default</button></form>
+        {{end}}
+        <button type="button" class="btn btn-sm" data-dialog="brand-dialog-{{.ID}}">{{icon "edit"}}Edit</button>
+        {{if not .IsDefault}}
+        <form method="post" action="/admin/settings/brands/{{.ID}}/delete"
+              data-confirm="Delete {{.Name}}?" data-confirm-body="Invoices and apps using it switch to the default profile." data-confirm-ok="Delete profile" data-confirm-danger>
+          <button class="btn btn-ghost btn-sm btn-danger" title="Delete">{{icon "trash"}}<span class="sr-only">Delete</span></button></form>
+        {{end}}
+      </div>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <div class="empty"><div class="empty-icon">{{icon "building"}}</div><h3>No profiles yet</h3><p>Add the business your invoices come from.</p></div>
+  {{end}}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Server</h2><span class="sub">Set in the environment</span></div>
+  <div class="card-body">
+    <dl class="dl">
+      <dt>Admin name</dt><dd>{{.BusinessName}} <span class="faint mono">BUSINESS_NAME</span></dd>
+      <dt>Pay links</dt><dd>{{.PublicURL}}/pay/… <span class="faint mono">PUBLIC_URL</span></dd>
+    </dl>
+  </div>
+</section>
+
+{{template "brand_dialog" dict "ID" "new" "Form" (index .Forms "") "Brand" nil "Open" (eq .OpenDialog "brand-dialog-new") "Error" .Error}}
+{{range .Brands}}{{template "brand_dialog" dict "ID" .ID "Form" (index $.Forms .ID) "Brand" . "Open" (eq $.OpenDialog (printf "brand-dialog-%s" .ID)) "Error" $.Error}}{{end}}
+{{end}}
+
+{{define "brand_dialog"}}{{$f := .Form}}
+<dialog id="brand-dialog-{{.ID}}" class="dialog-wide" aria-labelledby="brand-title-{{.ID}}"{{if .Open}} data-open{{end}}>
+  <form method="post" action="/admin/settings/brands{{if .Brand}}/{{.ID}}{{end}}" enctype="multipart/form-data">
+    <div class="dialog-head"><div><h2 id="brand-title-{{.ID}}">{{if .Brand}}Edit {{.Brand.Name}}{{else}}New business profile{{end}}</h2>
+      <p>Shown at the top of invoices and on the pay page.</p></div>
+      <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
+    <div class="dialog-body">
+      {{if .Open}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
+      <div class="field"><label for="b-name-{{.ID}}">Business name</label>
+        <input type="text" id="b-name-{{.ID}}" name="name" value="{{$f.Name}}" required maxlength="200" autocomplete="off" data-1p-ignore></div>
+      <div class="grid-2" style="gap: 0 12px">
+        <div class="field"><label for="b-email-{{.ID}}">Email</label><input type="email" id="b-email-{{.ID}}" name="email" value="{{$f.Email}}" autocomplete="off" data-1p-ignore></div>
+        <div class="field"><label for="b-phone-{{.ID}}">Phone</label><input type="tel" id="b-phone-{{.ID}}" name="phone" value="{{$f.Phone}}" maxlength="40" autocomplete="off" data-1p-ignore></div>
+      </div>
+      <div class="field"><label for="b-web-{{.ID}}">Website</label><input type="url" id="b-web-{{.ID}}" name="website" value="{{$f.Website}}" placeholder="https://"></div>
+      <div class="field"><label for="b-addr-{{.ID}}">Address</label><textarea id="b-addr-{{.ID}}" name="address" rows="2" maxlength="500" style="min-height: 0">{{$f.Address}}</textarea></div>
+      <div class="field"><span class="label">Logo <span class="help">PNG, JPEG, WebP or SVG, up to 2 MB. A wide logo on a transparent background works best.</span></span>
+        <div class="logo-row">
+          <div class="logo-preview">{{if and .Brand .Brand.LogoURL}}<img src="{{.Brand.LogoURL}}" alt="Current logo">{{else}}<span class="faint">No logo</span>{{end}}</div>
+          <div class="stack" style="gap: 8px">
+            <input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/svg+xml" aria-label="Logo file">
+            {{if and .Brand .Brand.LogoURL}}<label class="check"><input type="checkbox" name="remove_logo" value="1"> Remove the current logo</label>{{end}}
+          </div>
         </div>
       </div>
-      <p class="help" style="margin-top: 12px">Shown at the top of every invoice. A wide logo on a transparent background works best.</p>
     </div>
-  </section>
-
-  <section class="card">
-    <div class="card-head"><h2>Business</h2><span class="sub">Set in the server's environment</span></div>
-    <div class="card-body">
-      <dl class="dl">
-        <dt>Name</dt><dd>{{.BusinessName}} <span class="faint mono">BUSINESS_NAME</span></dd>
-        <dt>Email</dt><dd>{{if .BusinessEmail}}{{.BusinessEmail}}{{else}}<span class="faint">Not set</span>{{end}} <span class="faint mono">BUSINESS_EMAIL</span></dd>
-        <dt>Pay links</dt><dd>{{.PublicURL}}/pay/… <span class="faint mono">PUBLIC_URL</span></dd>
-      </dl>
-    </div>
-  </section>
-</div>
+    <div class="dialog-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">{{if .Brand}}Save{{else}}Add profile{{end}}</button></div>
+  </form>
+</dialog>
 {{end}}

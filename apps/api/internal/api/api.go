@@ -33,6 +33,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.Handle("GET /v1/clients/{ref}", a.Authed("clients:read", a.getClient))
 	mux.Handle("PUT /v1/clients/{ref}", a.Authed("clients:write", a.putClient))
 
+	mux.Handle("GET /v1/brands", a.Authed("invoices:read", a.listBrands))
 	mux.Handle("POST /v1/invoices", a.Authed("invoices:write", a.createInvoice))
 	mux.Handle("GET /v1/invoices", a.Authed("invoices:read", a.listInvoices))
 	mux.Handle("GET /v1/invoices/{id}", a.Authed("invoices:read", a.getInvoice))

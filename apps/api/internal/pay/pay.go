@@ -62,7 +62,7 @@ func New(st *store.Store, cfg Config) (*Pay, error) {
 
 func (p *Pay) Register(mux *http.ServeMux) {
 	mux.Handle("GET /pay/{token}", headers(http.HandlerFunc(p.show)))
-	mux.HandleFunc("GET /branding/logo", p.logo)
+	mux.HandleFunc("GET /branding/{brand}/logo", p.logo)
 	mux.Handle("POST /pay/{token}/checkout", headers(http.NewCrossOriginProtection().Handler(http.HandlerFunc(p.checkout))))
 	if p.cfg.Stripe != nil {
 		mux.HandleFunc("POST /webhooks/stripe", p.stripeWebhook)
@@ -80,21 +80,31 @@ func headers(h http.Handler) http.Handler {
 }
 
 type view struct {
-	PDFName       string // file name for a saved PDF, without spaces
-	BusinessName  string
-	BusinessEmail string
-	LogoURL       string
-	Invoice       store.Invoice
-	Overdue       bool
-	CardEnabled   bool
-	VenmoURL      string
-	Checkout      string // "success" or "cancel" after returning from Stripe
-	PollNext      int    // >0: reload with ?n=PollNext to wait for the Stripe webhook
-	Error         string
+	PDFName     string // file name for a saved PDF, without spaces
+	Brand       store.Brand
+	Invoice     store.Invoice
+	Overdue     bool
+	CardEnabled bool
+	VenmoURL    string
+	Checkout    string // "success" or "cancel" after returning from Stripe
+	PollNext    int    // >0: reload with ?n=PollNext to wait for the Stripe webhook
+	Error       string
+}
+
+// invoice loads an invoice by pay token, filling in the configured business when no profile exists.
+func (p *Pay) invoice(r *http.Request) (store.Invoice, error) {
+	inv, err := p.store.GetInvoiceByToken(r.Context(), r.PathValue("token"))
+	if err == nil && inv.Brand.Name == "" {
+		inv.Brand.Name = p.cfg.BusinessName
+		if p.cfg.BusinessEmail != "" {
+			inv.Brand.Email = &p.cfg.BusinessEmail
+		}
+	}
+	return inv, err
 }
 
 func (p *Pay) show(w http.ResponseWriter, r *http.Request) {
-	inv, err := p.store.GetInvoiceByToken(r.Context(), r.PathValue("token"))
+	inv, err := p.invoice(r)
 	if errors.Is(err, store.ErrNotFound) {
 		http.Error(w, "This payment link isn't valid. Check the link you were sent.", http.StatusNotFound)
 		return
@@ -116,16 +126,12 @@ const maxPolls = 10
 
 func (p *Pay) render(w http.ResponseWriter, r *http.Request, status int, inv store.Invoice, errMsg string) {
 	v := view{
-		PDFName:       PDFName(p.cfg.BusinessName, inv),
-		BusinessName:  p.cfg.BusinessName,
-		BusinessEmail: p.cfg.BusinessEmail,
-		Invoice:       inv,
-		Overdue:       inv.Overdue(p.now()),
-		CardEnabled:   p.cfg.Stripe != nil,
-		Error:         errMsg,
-	}
-	if logo, err := p.store.GetLogo(r.Context()); err == nil && logo != nil {
-		v.LogoURL = "/branding/logo?v=" + logo.Version
+		PDFName:     PDFName(inv.Brand.Name, inv),
+		Brand:       inv.Brand,
+		Invoice:     inv,
+		Overdue:     inv.Overdue(p.now()),
+		CardEnabled: p.cfg.Stripe != nil,
+		Error:       errMsg,
 	}
 	if c := r.URL.Query().Get("checkout"); c == "success" || c == "cancel" {
 		v.Checkout = c
@@ -137,7 +143,7 @@ func (p *Pay) render(w http.ResponseWriter, r *http.Request, status int, inv sto
 		}
 	}
 	if p.cfg.VenmoHandle != "" && inv.Status == store.InvoiceOpen {
-		q := url.Values{"txn": {"pay"}, "amount": {money.Input(inv.AmountDueCents)}, "note": {inv.Label + " " + p.cfg.BusinessName}}
+		q := url.Values{"txn": {"pay"}, "amount": {money.Input(inv.AmountDueCents)}, "note": {inv.Label + " " + inv.Brand.Name}}
 		v.VenmoURL = "https://venmo.com/" + url.PathEscape(p.cfg.VenmoHandle) + "?" + q.Encode()
 	}
 
@@ -159,7 +165,7 @@ func (p *Pay) checkout(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, back, http.StatusSeeOther)
 		return
 	}
-	inv, err := p.store.GetInvoiceByToken(r.Context(), token)
+	inv, err := p.invoice(r)
 	if errors.Is(err, store.ErrNotFound) {
 		http.NotFound(w, r)
 		return
@@ -177,7 +183,7 @@ func (p *Pay) checkout(w http.ResponseWriter, r *http.Request) {
 	base := p.cfg.PublicURL + back
 	session, err := p.cfg.Stripe.CreateCheckoutSession(r.Context(), stripe.CheckoutParams{
 		InvoiceID:     inv.ID,
-		Description:   inv.Label + " · " + p.cfg.BusinessName,
+		Description:   inv.Label + " · " + inv.Brand.Name,
 		Currency:      inv.Currency,
 		AmountCents:   inv.AmountDueCents,
 		CustomerEmail: inv.Client.Email,
@@ -241,24 +247,24 @@ func (p *Pay) stripeWebhook(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// logo serves the business logo uploaded in the admin UI. It's public: it appears on invoices.
+// logo serves a business profile's logo. It's public: it appears on invoices.
 func (p *Pay) logo(w http.ResponseWriter, r *http.Request) {
-	logo, err := p.store.GetLogo(r.Context())
-	if err != nil || logo == nil || p.cfg.Files == nil {
+	b, err := p.store.GetBrand(r.Context(), r.PathValue("brand"))
+	if err != nil || b.LogoKey == "" || p.cfg.Files == nil {
 		http.NotFound(w, r)
 		return
 	}
-	src, err := p.cfg.Files.Open(r.Context(), logo.StorageKey)
+	src, err := p.cfg.Files.Open(r.Context(), b.LogoKey)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	defer src.Close()
-	w.Header().Set("Content-Type", logo.ContentType)
+	w.Header().Set("Content-Type", b.LogoType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// SVGs can carry scripts; this keeps them inert if opened directly.
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
-	if r.URL.Query().Get("v") == logo.Version {
+	if r.URL.Query().Get("v") == b.LogoVersion {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
 		w.Header().Set("Cache-Control", "no-cache")
@@ -267,7 +273,7 @@ func (p *Pay) logo(w http.ResponseWriter, r *http.Request) {
 }
 
 // PDFName is the file name for a saved invoice, e.g.
-// Brady-Bangasser_INV-KHZD-PF4B-rev2_Priya-Natarajan. No spaces or punctuation that file
+// Brady-Bangasser_INV-KHZD-PF4B-7QX2-rev2_Priya-Natarajan. No spaces or punctuation that file
 // systems or email clients mangle.
 func PDFName(business string, inv store.Invoice) string {
 	label := inv.Label

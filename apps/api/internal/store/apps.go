@@ -2,12 +2,14 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/bbangasser/ledger/apps/api/internal/apikey"
 )
 
 type App struct {
+	BrandID       string // default business profile for this app's invoices; "" = the default profile
 	ID            string
 	Name          string
 	WebhookURL    *string
@@ -29,6 +31,7 @@ type AppSummary struct {
 type AppInput struct {
 	Name       string
 	WebhookURL *string
+	BrandID    string // "" = use the default profile
 }
 
 func (s *Store) ListApps(ctx context.Context) ([]AppSummary, error) {
@@ -61,9 +64,9 @@ func (s *Store) GetApp(ctx context.Context, id string) (App, error) {
 		return a, ErrNotFound
 	}
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, name, webhook_url, webhook_secret, disabled_at, created_at
+		SELECT id, name, webhook_url, webhook_secret, disabled_at, created_at, coalesce(brand_id::text, '')
 		FROM apps WHERE id = $1`, id).
-		Scan(&a.ID, &a.Name, &a.WebhookURL, &a.WebhookSecret, &a.DisabledAt, &a.CreatedAt)
+		Scan(&a.ID, &a.Name, &a.WebhookURL, &a.WebhookSecret, &a.DisabledAt, &a.CreatedAt, &a.BrandID)
 	return a, mapErr(err)
 }
 
@@ -81,7 +84,17 @@ func (s *Store) CreateApp(ctx context.Context, in AppInput) (App, error) {
 }
 
 func (s *Store) UpdateApp(ctx context.Context, id string, in AppInput) error {
-	if err := s.execOne(ctx, id, `UPDATE apps SET name = $2, webhook_url = $3 WHERE id = $1`, in.Name, in.WebhookURL); err != nil {
+	if in.BrandID != "" && !validID(in.BrandID) {
+		return invalid("brand_id", "no business profile with that id")
+	}
+	err := s.execOne(ctx, id, `UPDATE apps SET name = $2, webhook_url = $3, brand_id = $4::uuid WHERE id = $1`, in.Name, in.WebhookURL, nullable(in.BrandID))
+	if errors.Is(err, ErrNotFound) || isFKViolation(err) {
+		if isFKViolation(err) {
+			return invalid("brand_id", "no business profile with that id")
+		}
+		return err
+	}
+	if err != nil {
 		return err
 	}
 	return logEvent(ctx, s.pool, logEntry{Action: "app.updated", Summary: "Updated settings for " + in.Name, AppID: id})

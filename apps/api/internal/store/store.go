@@ -100,3 +100,8 @@ func clampLimit(n int) int {
 	}
 	return n
 }
+
+func isFKViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+}

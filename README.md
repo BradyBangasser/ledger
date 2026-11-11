@@ -29,13 +29,13 @@ Settings come from environment variables. `make dev` and `make test` load `.env`
 | `DATABASE_URL` | `postgres://ledger:ledger@localhost:5433/ledger` | |
 | `PORT` | `8787` | |
 | `PUBLIC_URL` | `http://localhost:8787` | Base for pay links and Stripe redirects. An `https://` value also makes admin cookies Secure. |
-| `BUSINESS_NAME` | `Ledger` | Shown on the pay page and Stripe Checkout. Quote it in `.env` if it has spaces. |
+| `BUSINESS_NAME` | `Ledger` | Seeds the default business profile on first run (then edit it under Settings). Quote it in `.env` if it has spaces. |
 | `ADMIN_PASSWORD` | — | Admin UI is disabled when blank |
 | `SESSION_SECRET` | random per start | Signs admin sessions. Set it, or every restart signs you out. `openssl rand -base64 32` |
 | `STRIPE_SECRET_KEY` | — | Cards are on only when both Stripe values are set |
 | `STRIPE_WEBHOOK_SECRET` | — | From the Stripe webhook endpoint, or from `stripe listen` |
 | `VENMO_HANDLE` | — | Venmo username for prefilled pay links. Blank hides Venmo. |
-| `BUSINESS_EMAIL` | — | Contact email shown on invoices |
+| `BUSINESS_EMAIL` | — | Seeds the default profile's contact email on first run |
 | `FILES_DIR` | `data/files` | Where uploaded client files and the logo are stored. Back it up with the database. |
 
 ### Stripe

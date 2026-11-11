@@ -118,6 +118,14 @@
           <input type="text" id="name" autocomplete="off" data-1p-ignore name="name" value="{{.Settings.Name}}" required maxlength="100"></div>
         <div class="field"><label for="webhook_url">Webhook URL <span class="help">optional</span></label>
           <input type="url" id="webhook_url" name="webhook_url" value="{{.Settings.WebhookURL}}" placeholder="https://example.com/ledger/webhook"></div>
+        {{if .Brands}}
+        <div class="field"><label for="brand">Invoices from</label>
+          <select id="brand" name="brand">
+            <option value="">The default profile</option>
+            {{range .Brands}}<option value="{{.ID}}"{{if eq .ID $.Settings.BrandID}} selected{{end}}>{{.Name}}{{if .IsDefault}} (default){{end}}</option>{{end}}
+          </select>
+          <span class="help">The business profile on this app's new invoices, unless the app picks one with <code class="inline">brand_id</code>. <a href="/admin/settings">Manage profiles</a></span></div>
+        {{end}}
       </div>
       <div class="card-foot"><button class="btn btn-primary">Save changes</button></div>
     </form>

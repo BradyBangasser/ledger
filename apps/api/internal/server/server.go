@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -24,6 +25,9 @@ import (
 func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 	st := store.New(pool)
 	st.PublicURL = cfg.PublicURL
+	if err := st.EnsureDefaultBrand(context.Background(), cfg.BusinessName, cfg.BusinessEmail); err != nil {
+		return nil, fmt.Errorf("create default business profile: %w", err)
+	}
 	fileStore := files.Disk{Dir: cfg.FilesDir}
 	mux := http.NewServeMux()
 

@@ -18,7 +18,7 @@ func TestCodesRevisionsAndEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`^INV-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$`).MatchString(inv.Label) || inv.Revision != 1 {
+	if !regexp.MustCompile(`^INV-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$`).MatchString(inv.Label) || inv.Revision != 1 {
 		t.Fatalf("label %q revision %d", inv.Label, inv.Revision)
 	}
 	other, _, _ := st.CreateInvoice(ctx, "", store.InvoiceInput{ClientID: c.ID, Lines: lines})

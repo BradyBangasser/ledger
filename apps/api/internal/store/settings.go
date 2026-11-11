@@ -5,7 +5,8 @@ import (
 	"encoding/json"
 )
 
-// Logo is the uploaded business logo, kept in the file store.
+// Logo is the single logo uploaded before business profiles existed. EnsureDefaultBrand moves
+// it onto the default profile.
 type Logo struct {
 	StorageKey  string `json:"storage_key"`
 	ContentType string `json:"content_type"`
@@ -26,26 +27,4 @@ func (s *Store) GetLogo(ctx context.Context) (*Logo, error) {
 		return nil, err
 	}
 	return &l, nil
-}
-
-// SetLogo stores the logo setting and returns the previous one (so its file can be deleted).
-// A nil logo removes it.
-func (s *Store) SetLogo(ctx context.Context, l *Logo) (*Logo, error) {
-	prev, err := s.GetLogo(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if l == nil {
-		if _, err = s.pool.Exec(ctx, `DELETE FROM settings WHERE key = 'logo'`); err != nil {
-			return prev, err
-		}
-		return prev, logEvent(ctx, s.pool, logEntry{Action: "logo.removed", Summary: "Removed the invoice logo"})
-	}
-	raw, _ := json.Marshal(l)
-	if _, err = s.pool.Exec(ctx, `
-		INSERT INTO settings (key, value) VALUES ('logo', $1)
-		ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()`, raw); err != nil {
-		return prev, err
-	}
-	return prev, logEvent(ctx, s.pool, logEntry{Action: "logo.updated", Summary: "Uploaded a new invoice logo"})
 }

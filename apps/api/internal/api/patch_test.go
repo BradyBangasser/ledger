@@ -50,6 +50,20 @@ func TestPatchInvoice(t *testing.T) {
 	c.want(201, "POST", path+"/payments", map[string]any{"method": "cash", "amount_cents": 9000})
 	c.want(409, "PATCH", path, map[string]any{"memo": "late change"})
 
+	// Profiles: listed for apps, chosen per invoice, unknown ids rejected.
+	club, _ := st.CreateBrand(ctx, store.BrandInput{Name: "Brew Club"})
+	if list := (client{t, srv, ro}).want(200, "GET", "/v1/brands", nil); len(list["data"].([]any)) != 1 {
+		t.Fatalf("brands: %v", list)
+	}
+	branded := c.want(201, "POST", "/v1/invoices", map[string]any{"client_ref": "p1", "brand_id": club.ID,
+		"lines": []map[string]any{{"description": "x", "quantity": 1, "unit_amount_cents": 100}}})
+	if b := branded["brand"].(map[string]any); b["name"] != "Brew Club" {
+		t.Fatalf("invoice brand: %v", b)
+	}
+	c.want(422, "POST", "/v1/invoices", map[string]any{"client_ref": "p1", "brand_id": "nope",
+		"lines": []map[string]any{{"description": "x", "quantity": 1, "unit_amount_cents": 100}}})
+	c.want(422, "PATCH", "/v1/invoices/"+branded["id"].(string), map[string]any{"brand_id": "00000000-0000-0000-0000-000000000000"})
+
 	// The event log names the app and key.
 	events, _, _ := st.ListEvents(ctx, store.EventFilter{InvoiceID: inv["id"].(string), Category: "invoice"})
 	var found bool
