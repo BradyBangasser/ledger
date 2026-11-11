@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,9 +26,11 @@ const (
 
 type Invoice struct {
 	ID              string        `json:"id"`
-	Number          int           `json:"number"`
-	Label           string        `json:"label"` // INV-1001
-	AppID           string        `json:"-"`     // empty for direct invoices
+	Number          int           `json:"number"` // internal sequence; show Label to people
+	Code            string        `json:"code"`   // random, e.g. 7KQ49XWM
+	Label           string        `json:"label"`  // INV-7KQ4-9XWM
+	Revision        int           `json:"revision"`
+	AppID           string        `json:"-"` // empty for direct invoices
 	AppName         string        `json:"-"`
 	Client          InvoiceClient `json:"client"`
 	ExternalRef     *string       `json:"external_ref"`
@@ -120,7 +123,7 @@ type querier interface {
 const invoiceSelect = `
 	SELECT i.id, i.number, coalesce(i.app_id::text, ''), coalesce(a.name, ''), c.id, c.external_ref, c.name, c.email,
 	       i.external_ref, i.status::text, i.currency, i.total_cents, i.amount_paid_cents,
-	       i.memo, i.due_date::text, i.pay_token, i.created_at, i.paid_at, i.voided_at
+	       i.memo, i.due_date::text, i.pay_token, i.created_at, i.paid_at, i.voided_at, i.code, i.revision
 	FROM invoices i
 	JOIN clients c ON c.id = i.client_id
 	LEFT JOIN apps a ON a.id = i.app_id`
@@ -129,11 +132,11 @@ func (s *Store) scanInvoice(row interface{ Scan(...any) error }) (Invoice, error
 	var i Invoice
 	err := row.Scan(&i.ID, &i.Number, &i.AppID, &i.AppName, &i.Client.ID, &i.Client.ExternalRef, &i.Client.Name, &i.Client.Email,
 		&i.ExternalRef, &i.Status, &i.Currency, &i.TotalCents, &i.AmountPaidCents,
-		&i.Memo, &i.DueDate, &i.PayToken, &i.CreatedAt, &i.PaidAt, &i.VoidedAt)
+		&i.Memo, &i.DueDate, &i.PayToken, &i.CreatedAt, &i.PaidAt, &i.VoidedAt, &i.Code, &i.Revision)
 	if i.Status == InvoiceOpen {
 		i.AmountDueCents = i.TotalCents - i.AmountPaidCents
 	}
-	i.Label = invoiceLabel(i.Number)
+	i.Label = invoiceLabel(i.Code)
 	if s.PublicURL != "" {
 		i.PayURL = strings.TrimRight(s.PublicURL, "/") + "/pay/" + i.PayToken
 	}
@@ -292,11 +295,11 @@ func (s *Store) CreateInvoice(ctx context.Context, appID string, in InvoiceInput
 
 	var id string
 	err = tx.QueryRow(ctx, `
-		INSERT INTO invoices (app_id, client_id, external_ref, currency, total_cents, memo, due_date, pay_token)
-		VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8)
+		INSERT INTO invoices (app_id, client_id, external_ref, currency, total_cents, memo, due_date, pay_token, code)
+		VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8, $9)
 		ON CONFLICT (app_id, external_ref) WHERE external_ref IS NOT NULL DO NOTHING
 		RETURNING id`,
-		nullable(appID), clientID, in.ExternalRef, in.Currency, total, in.Memo, in.DueDate, randomToken(24)).Scan(&id)
+		nullable(appID), clientID, in.ExternalRef, in.Currency, total, in.Memo, in.DueDate, randomToken(24), newInvoiceCode()).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// A concurrent request with the same external_ref won the race.
 		_ = tx.Rollback(ctx)
@@ -318,6 +321,12 @@ func (s *Store) CreateInvoice(ctx context.Context, appID string, in InvoiceInput
 		return Invoice{}, false, err
 	}
 	if err := enqueue(ctx, tx, appID, "invoice.created", map[string]any{"invoice": inv}); err != nil {
+		return Invoice{}, false, err
+	}
+	if err := logEvent(ctx, tx, logEntry{
+		Action: "invoice.created", Summary: fmt.Sprintf("Created %s for %s, %s", inv.Label, inv.Client.Name, usd(inv.TotalCents)),
+		InvoiceID: inv.ID, ClientID: inv.Client.ID, AppID: inv.AppID,
+	}); err != nil {
 		return Invoice{}, false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -488,6 +497,10 @@ func (s *Store) VoidInvoice(ctx context.Context, appID, id string) (Invoice, err
 	if err := enqueue(ctx, tx, owner, "invoice.voided", map[string]any{"invoice": inv}); err != nil {
 		return Invoice{}, err
 	}
+	if err := logEvent(ctx, tx, logEntry{Action: "invoice.voided", Summary: "Voided " + inv.Label,
+		InvoiceID: inv.ID, ClientID: inv.Client.ID, AppID: inv.AppID}); err != nil {
+		return Invoice{}, err
+	}
 	return inv, tx.Commit(ctx)
 }
 
@@ -589,8 +602,14 @@ func (s *Store) recordPayment(ctx context.Context, appID, invoiceID string, in P
 	if err := enqueue(ctx, tx, owner, "payment.created", map[string]any{"payment": p, "invoice": inv}); err != nil {
 		return Payment{}, false, err
 	}
+	if err := logPayment(ctx, tx, inv, p); err != nil {
+		return Payment{}, false, err
+	}
 	if inv.Status == InvoicePaid {
 		if err := enqueue(ctx, tx, owner, "invoice.paid", map[string]any{"invoice": inv}); err != nil {
+			return Payment{}, false, err
+		}
+		if err := logPaid(ctx, tx, inv); err != nil {
 			return Payment{}, false, err
 		}
 	}
@@ -623,18 +642,40 @@ func nullable(s string) *string {
 	return &s
 }
 
-func invoiceLabel(n int) string { return fmt.Sprintf("INV-%d", n) }
+// invoiceLabel formats a code for people: 7KQ49XWM -> INV-7KQ4-9XWM.
+func invoiceLabel(code string) string {
+	if len(code) == 8 {
+		return "INV-" + code[:4] + "-" + code[4:]
+	}
+	return "INV-" + code
+}
+
+// newInvoiceCode returns 8 random Crockford base32 characters (40 bits; no I, L, O or U).
+func newInvoiceCode() string {
+	const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	for i := range b {
+		b[i] = alphabet[b[i]&31]
+	}
+	return string(b)
+}
+
+func usd(c int64) string { return money.Format(c) }
 
 // InvoiceEdit is what can change on an open invoice. The client and app can't change.
 type InvoiceEdit struct {
 	Memo    *string
 	DueDate *string
 	Lines   []LineInput
+	// IfRevision, when set, makes the edit fail unless the invoice is still at that revision.
+	IfRevision int
 }
 
-// UpdateInvoice replaces an open invoice's lines, memo and due date (admin only). The new total
-// can't be less than what's already been paid; if it equals it, the invoice becomes paid.
-func (s *Store) UpdateInvoice(ctx context.Context, id string, in InvoiceEdit) (Invoice, error) {
+// UpdateInvoice replaces an open invoice's lines, memo and due date and bumps its revision.
+// An empty appID allows any invoice (admin). The new total can't be less than what's already
+// been paid; if it equals it, the invoice becomes paid.
+func (s *Store) UpdateInvoice(ctx context.Context, appID, id string, in InvoiceEdit) (Invoice, error) {
 	total, err := validateBody(&in.Memo, &in.DueDate, in.Lines)
 	if err != nil {
 		return Invoice{}, err
@@ -645,19 +686,26 @@ func (s *Store) UpdateInvoice(ctx context.Context, id string, in InvoiceEdit) (I
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	owner, status, _, paid, err := lockInvoice(ctx, tx, "", id)
+	before, err := s.getInvoice(ctx, tx, appID, id)
+	if err != nil {
+		return Invoice{}, err
+	}
+	owner, status, _, paid, err := lockInvoice(ctx, tx, appID, id)
 	if err != nil {
 		return Invoice{}, err
 	}
 	if status != InvoiceOpen {
 		return Invoice{}, &StateError{fmt.Sprintf("only open invoices can be edited; this one is %s", status)}
 	}
+	if in.IfRevision != 0 && in.IfRevision != before.Revision {
+		return Invoice{}, &StateError{fmt.Sprintf("the invoice is at revision %d, not %d; fetch it again before editing", before.Revision, in.IfRevision)}
+	}
 	if total < paid {
 		return Invoice{}, invalid("lines", "the total can't be less than the %s already paid", money.Format(paid))
 	}
 
 	if _, err := tx.Exec(ctx, `
-		UPDATE invoices SET total_cents = $2, memo = $3, due_date = $4::date,
+		UPDATE invoices SET total_cents = $2, memo = $3, due_date = $4::date, revision = revision + 1,
 			status  = CASE WHEN $2 <= amount_paid_cents THEN 'paid'::invoice_status ELSE status END,
 			paid_at = CASE WHEN $2 <= amount_paid_cents THEN now() ELSE paid_at END
 		WHERE id = $1`, id, total, in.Memo, in.DueDate); err != nil {
@@ -674,17 +722,95 @@ func (s *Store) UpdateInvoice(ctx context.Context, id string, in InvoiceEdit) (I
 		}
 	}
 
-	inv, err := s.getInvoice(ctx, tx, "", id)
+	inv, err := s.getInvoice(ctx, tx, appID, id)
 	if err != nil {
 		return Invoice{}, err
 	}
 	if err := enqueue(ctx, tx, owner, "invoice.updated", map[string]any{"invoice": inv}); err != nil {
 		return Invoice{}, err
 	}
+	if err := logEvent(ctx, tx, logEntry{
+		Action: "invoice.updated", Summary: describeEdit(before, inv),
+		InvoiceID: inv.ID, ClientID: inv.Client.ID, AppID: inv.AppID,
+		Data: map[string]any{"revision": inv.Revision, "before": invoiceSnapshot(before), "after": invoiceSnapshot(inv)},
+	}); err != nil {
+		return Invoice{}, err
+	}
 	if inv.Status == InvoicePaid {
 		if err := enqueue(ctx, tx, owner, "invoice.paid", map[string]any{"invoice": inv}); err != nil {
 			return Invoice{}, err
 		}
+		if err := logPaid(ctx, tx, inv); err != nil {
+			return Invoice{}, err
+		}
 	}
 	return inv, tx.Commit(ctx)
+}
+
+func logPayment(ctx context.Context, q querier, inv Invoice, p Payment) error {
+	e := logEntry{Action: "payment.recorded", InvoiceID: inv.ID, ClientID: inv.Client.ID, AppID: inv.AppID,
+		Data: map[string]any{"payment_id": p.ID, "method": p.Method, "amount_cents": p.AmountCents}}
+	switch p.Method {
+	case "credit":
+		e.Action = "credit.applied"
+		e.Summary = "Applied a credit of " + usd(p.AmountCents)
+		if p.Note != nil {
+			e.Summary += ": " + *p.Note
+		}
+	case "card":
+		e.Summary = "Card payment of " + usd(p.AmountCents)
+	default:
+		e.Summary = fmt.Sprintf("Recorded a %s payment of %s", methodName(p.Method), usd(p.AmountCents))
+	}
+	return logEvent(ctx, q, e)
+}
+
+func logPaid(ctx context.Context, q querier, inv Invoice) error {
+	return logEvent(ctx, q, logEntry{Action: "invoice.paid", Summary: inv.Label + " is paid in full",
+		InvoiceID: inv.ID, ClientID: inv.Client.ID, AppID: inv.AppID})
+}
+
+func methodName(m string) string {
+	switch m {
+	case "venmo":
+		return "Venmo"
+	case "cash":
+		return "cash"
+	case "card":
+		return "card"
+	}
+	return "other"
+}
+
+// describeEdit summarizes what changed, e.g. "Revised to rev 2: total $81.00 → $85.50, due date".
+func describeEdit(before, after Invoice) string {
+	var changes []string
+	if before.TotalCents != after.TotalCents {
+		changes = append(changes, fmt.Sprintf("total %s → %s", usd(before.TotalCents), usd(after.TotalCents)))
+	}
+	if !slices.Equal(before.Lines, after.Lines) && before.TotalCents == after.TotalCents {
+		changes = append(changes, "line items")
+	}
+	if deref(before.DueDate) != deref(after.DueDate) {
+		changes = append(changes, "due date")
+	}
+	if deref(before.Memo) != deref(after.Memo) {
+		changes = append(changes, "notes")
+	}
+	summary := fmt.Sprintf("Revised %s to rev %d", after.Label, after.Revision)
+	if len(changes) > 0 {
+		summary += ": " + strings.Join(changes, ", ")
+	}
+	return summary
+}
+
+func invoiceSnapshot(i Invoice) map[string]any {
+	return map[string]any{"total_cents": i.TotalCents, "memo": i.Memo, "due_date": i.DueDate, "lines": i.Lines}
+}
+
+func deref(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }

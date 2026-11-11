@@ -162,7 +162,7 @@ func TestBillingPages(t *testing.T) {
 	if status, _, _ := h.get("/admin/invoices/not-a-uuid"); status != 404 {
 		t.Fatalf("missing invoice: %d", status)
 	}
-	if status, _, body := h.get("/admin/clients/" + clientID); status != 200 || strings.Count(body, `">INV-`) != 2 {
+	if status, _, body := h.get("/admin/clients/" + clientID); status != 200 || strings.Count(body, `<a class="primary" href="/admin/invoices/`) != 2 {
 		t.Fatalf("client page: %d", status)
 	}
 }

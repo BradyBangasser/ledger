@@ -34,16 +34,16 @@ func (s *Store) Overview(ctx context.Context) (Overview, error) {
 
 type RecentPayment struct {
 	Payment
-	InvoiceNumber int
-	ClientName    string
+	InvoiceCode string
+	ClientName  string
 }
 
-func (p RecentPayment) InvoiceLabel() string { return invoiceLabel(p.InvoiceNumber) }
+func (p RecentPayment) InvoiceLabel() string { return invoiceLabel(p.InvoiceCode) }
 
 func (s *Store) RecentPayments(ctx context.Context, limit int) ([]RecentPayment, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT p.id, p.invoice_id, p.method::text, p.amount_cents, p.external_ref, p.provider, p.provider_ref, p.note, p.created_at,
-		       i.number, c.name
+		       i.code, c.name
 		FROM payments p JOIN invoices i ON i.id = p.invoice_id JOIN clients c ON c.id = i.client_id
 		ORDER BY p.created_at DESC LIMIT $1`, limit)
 	if err != nil {
@@ -52,7 +52,7 @@ func (s *Store) RecentPayments(ctx context.Context, limit int) ([]RecentPayment,
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (RecentPayment, error) {
 		var p RecentPayment
 		err := r.Scan(&p.ID, &p.InvoiceID, &p.Method, &p.AmountCents, &p.ExternalRef, &p.Provider, &p.ProviderRef, &p.Note, &p.CreatedAt,
-			&p.InvoiceNumber, &p.ClientName)
+			&p.InvoiceCode, &p.ClientName)
 		return p, err
 	})
 }

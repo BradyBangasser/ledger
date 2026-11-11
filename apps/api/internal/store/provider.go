@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/jackc/pgx/v5"
@@ -104,8 +105,20 @@ func (s *Store) recordProviderPayment(ctx context.Context, tx pgx.Tx, pay Provid
 	if err := enqueue(ctx, tx, owner, "payment.created", map[string]any{"payment": p, "invoice": inv}); err != nil {
 		return err
 	}
+	if err := logPayment(ctx, tx, inv, p); err != nil {
+		return err
+	}
+	if refund := inv.RefundDueCents(); refund > 0 {
+		if err := logEvent(ctx, tx, logEntry{Action: "payment.refund_due", Summary: fmt.Sprintf("Refund due: %s arrived after %s was %s", usd(refund), inv.Label, inv.Status),
+			InvoiceID: inv.ID, ClientID: inv.Client.ID, AppID: inv.AppID}); err != nil {
+			return err
+		}
+	}
 	if status == InvoiceOpen && inv.Status == InvoicePaid {
-		return enqueue(ctx, tx, owner, "invoice.paid", map[string]any{"invoice": inv})
+		if err := enqueue(ctx, tx, owner, "invoice.paid", map[string]any{"invoice": inv}); err != nil {
+			return err
+		}
+		return logPaid(ctx, tx, inv)
 	}
 	return nil
 }

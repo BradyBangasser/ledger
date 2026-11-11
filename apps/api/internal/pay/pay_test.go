@@ -40,6 +40,7 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func TestPayFlow(t *testing.T) {
 	pool := testdb.New(t)
 	st := store.New(pool)
+	st.PublicURL = "https://ledger.test"
 	ctx := t.Context()
 
 	hook := "https://booz.example/hook"
@@ -123,6 +124,15 @@ func TestPayFlow(t *testing.T) {
 	status, body, hdr := get("/pay/" + inv.PayToken)
 	if status != 200 || hdr.Get("Referrer-Policy") != "no-referrer" {
 		t.Fatalf("pay page: %d %v", status, hdr)
+	}
+	// Saved PDFs get a descriptive name; QR codes link to the page; client views are logged
+	// (but not admin previews).
+	if !strings.Contains(body, `data-pdf-name="Brady_`+inv.Label+`_Sam"`) || strings.Count(body, `<svg class="qr"`) != 2 {
+		t.Fatal("title or QR codes missing")
+	}
+	get("/pay/" + inv.PayToken + "?preview=1")
+	if views, _, _ := st.ListEvents(ctx, store.EventFilter{InvoiceID: inv.ID, Category: "invoice"}); len(views) != 2 || views[0].Action != "invoice.viewed" {
+		t.Fatalf("view events: %+v", views)
 	}
 	for _, want := range []string{"$44.50", "Pay $44.50 by card", "https://venmo.com/brady-b?", "amount=44.50", "note=" + inv.Label, "<dd>Sam</dd>", "-$5.50"} {
 		if !strings.Contains(body, want) {
@@ -251,5 +261,16 @@ func TestNoPaymentMethods(t *testing.T) {
 	mux.ServeHTTP(rec, httptest.NewRequest("POST", "/webhooks/stripe", nil))
 	if rec.Code != 404 && rec.Code != 405 {
 		t.Fatalf("stripe webhook should not be mounted: %d", rec.Code)
+	}
+}
+
+func TestPDFName(t *testing.T) {
+	inv := store.Invoice{Label: "INV-KHZD-PF4B", Revision: 2, Client: store.InvoiceClient{Name: "  Priya  O'Neil-Natarajan "}}
+	if got := PDFName("Brady Bangasser", inv); got != "Brady-Bangasser_INV-KHZD-PF4B-rev2_Priya-O-Neil-Natarajan" {
+		t.Fatalf("got %q", got)
+	}
+	inv.Revision, inv.Client.Name = 1, "José Ñúñez"
+	if got := PDFName("Brady Bangasser", inv); got != "Brady-Bangasser_INV-KHZD-PF4B_José-Ñúñez" || strings.Contains(got, " ") {
+		t.Fatalf("got %q", got)
 	}
 }

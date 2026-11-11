@@ -19,6 +19,7 @@
       <a href="/admin/invoices"{{if hasPrefix .Path "/admin/invoices"}} aria-current="page"{{end}}>{{icon "invoice"}}<span>Invoices</span></a>
       <a href="/admin/clients"{{if hasPrefix .Path "/admin/clients"}} aria-current="page"{{end}}>{{icon "users"}}<span>Clients</span></a>
       <a href="/admin/apps"{{if hasPrefix .Path "/admin/apps"}} aria-current="page"{{end}}>{{icon "apps"}}<span>Apps</span></a>
+      <a href="/admin/activity"{{if hasPrefix .Path "/admin/activity"}} aria-current="page"{{end}}>{{icon "history"}}<span>Activity</span></a>
       <a href="/admin/webhooks"{{if hasPrefix .Path "/admin/webhooks"}} aria-current="page"{{end}}>{{icon "zap"}}<span>Webhooks</span>{{if .FailedWebhooks}}<span class="count" title="Failed deliveries">{{.FailedWebhooks}}</span>{{end}}</a>
     </nav>
     <nav class="nav nav-bottom" aria-label="Settings">
@@ -118,4 +119,25 @@
   {{end}}
   </tbody>
 </table></div>
+{{end}}
+
+{{/* event_list: dict Events, Now, Context ("invoice" or "client" hides the redundant link) */}}
+{{define "event_list"}}
+<ul class="events">
+  {{range .Events}}{{$cat := .Category}}
+  <li class="event event-{{$cat}}{{if eq .Action "admin.login_failed" "payment.refund_due" "webhook.failed"}} event-alert{{end}}">
+    <span class="event-icon">{{if eq $cat "payment"}}{{if eq .Action "credit.applied"}}{{icon "credit"}}{{else}}{{icon "cash"}}{{end}}{{else if eq $cat "invoice"}}{{if eq .Action "invoice.viewed"}}{{icon "eye"}}{{else}}{{icon "invoice"}}{{end}}{{else if eq $cat "client"}}{{icon "user"}}{{else if eq $cat "app"}}{{icon "key"}}{{else if eq $cat "security"}}{{icon "shield"}}{{else}}{{icon "settings"}}{{end}}</span>
+    <div class="event-body">
+      <div class="event-summary">{{.Summary}}</div>
+      <div class="event-meta">
+        <span class="actor actor-{{.Actor.Kind}}">{{.Actor.Name}}</span>
+        <span title="{{ts .At}} UTC">{{ago .At}}</span>
+        {{if and .InvoiceID (ne $.Context "invoice")}}<a href="/admin/invoices/{{.InvoiceID}}">{{.InvoiceLabel}}</a>{{end}}
+        {{if and .ClientID (ne $.Context "client") (ne $.Context "invoice")}}<a href="/admin/clients/{{.ClientID}}">{{.ClientName}}</a>{{end}}
+        {{if and .AppID (ne $.Context "app")}}<a href="/admin/apps/{{.AppID}}">{{.AppName}}</a>{{end}}
+      </div>
+    </div>
+  </li>
+  {{end}}
+</ul>
 {{end}}

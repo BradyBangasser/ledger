@@ -79,6 +79,12 @@ func (s *Store) MarkDelivered(ctx context.Context, id string) error {
 
 // MarkAttemptFailed records a failed attempt. A nil retryAt gives up and marks the delivery failed.
 func (s *Store) MarkAttemptFailed(ctx context.Context, id, errMsg string, retryAt *time.Time) error {
+	if retryAt == nil {
+		var appID, typ string
+		if err := s.pool.QueryRow(ctx, `SELECT app_id, type FROM webhook_deliveries WHERE id = $1`, id).Scan(&appID, &typ); err == nil {
+			_ = logEvent(ctx, s.pool, logEntry{Action: "webhook.failed", Summary: fmt.Sprintf("Gave up delivering %s: %s", typ, errMsg), AppID: appID})
+		}
+	}
 	return s.execOne(ctx, id, `
 		UPDATE webhook_deliveries
 		SET attempts = attempts + 1, last_error = $2,

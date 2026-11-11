@@ -162,10 +162,26 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16
 
 /* ---- invoice document ---- */
 .doc {
+  position: relative; overflow: hidden; isolation: isolate;
   background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
   padding: 40px 44px; box-shadow: var(--shadow-sm);
   font-size: 13px; line-height: 1.5;
+  --zebra: #f6f7f9;
 }
+@media (prefers-color-scheme: dark) { .doc { --zebra: #1a1a1e; } }
+.doc-watermark {
+  position: absolute; z-index: -1; left: 50%; top: 52%; width: 62%; max-height: 60%;
+  transform: translate(-50%, -50%) rotate(-12deg); object-fit: contain;
+  opacity: .045; pointer-events: none; user-select: none;
+}
+.doc-stamp {
+  position: absolute; z-index: -1; top: 38%; left: 50%; transform: translate(-50%, -50%) rotate(-14deg);
+  padding: 6px 28px; border: 5px solid currentColor; border-radius: 14px;
+  font-size: 84px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; line-height: 1.1;
+  opacity: .12; pointer-events: none; user-select: none;
+}
+.doc-stamp-paid { color: var(--green); }
+.doc-stamp-void { color: var(--red); }
 .doc .muted { color: var(--text-2); }
 .doc-head { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; }
 .doc-logo { display: block; max-height: 44px; max-width: 200px; object-fit: contain; margin-bottom: 10px; }
@@ -185,10 +201,17 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16
 .doc-meta dd { margin: 3px 0 0; font-weight: 500; }
 .doc-meta dd.overdue { color: var(--red); }
 .doc-lines, .doc-payments { width: 100%; border-collapse: collapse; }
-.doc-lines th { text-align: left; padding: 0 0 8px; border-bottom: 1px solid var(--border-strong); }
-.doc-lines td { padding: 10px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+.doc-lines th { text-align: left; padding: 0 10px 8px; border-bottom: 1px solid var(--border-strong); }
+.doc-lines td { padding: 9px 10px; vertical-align: top; }
+.doc-lines tbody tr:nth-child(even) td { background: var(--zebra); }
+.doc-lines tbody tr:last-child td { border-bottom: 1px solid var(--border); }
 .doc-lines th.num, .doc-lines td.num { padding-left: 16px; text-align: right; }
-.doc-totals { margin: 14px 0 0 auto; width: min(280px, 100%); display: grid; gap: 6px; }
+.doc-bottom { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-top: 16px; }
+.doc-qr { display: flex; align-items: center; gap: 12px; }
+.doc-qr .qr { width: 92px; height: 92px; border-radius: 6px; border: 1px solid var(--border); flex: none; }
+.doc-qr strong { display: block; font-weight: 600; }
+.doc-qr span { color: var(--text-2); font-size: 12px; }
+.doc-totals { margin: 0 0 0 auto; width: min(280px, 100%); display: grid; gap: 6px; padding-right: 10px; }
 .doc-totals div { display: flex; justify-content: space-between; gap: 16px; font-variant-numeric: tabular-nums; }
 .doc-totals .grand { font-weight: 600; }
 .doc-totals .due { border-top: 1px solid var(--border-strong); padding-top: 8px; margin-top: 2px; font-weight: 700; font-size: 14px; }
@@ -202,9 +225,14 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16
   .doc { padding: 24px 18px; border-radius: 12px; }
   .doc-head { flex-direction: column-reverse; }
   .doc-title { text-align: left; }
+  .doc-bottom { flex-direction: column-reverse; }
+  .doc-totals { width: 100%; }
+  .doc-stamp { font-size: 52px; }
 }
 
-@page { size: letter; margin: 0.6in; }
+/* Zero page margins stop Chrome printing its header and footer, which would include the secret
+   pay URL; .pay pads the content instead. */
+@page { size: letter; margin: 0; }
 @media print {
   :root {
     color-scheme: light; --bg: #fff; --surface: #fff; --surface-2: #fff; --text: #111; --text-2: #555; --text-3: #777;
@@ -212,7 +240,9 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16
   }
   body { background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .no-print { display: none !important; }
-  .doc { border: 0; box-shadow: none; padding: 0; border-radius: 0; font-size: 9.5pt; }
+  .doc { border: 0; box-shadow: none; padding: 0; border-radius: 0; font-size: 9.5pt; overflow: visible; --zebra: #f3f4f6; }
+  .doc-stamp { font-size: 64pt; }
+  .doc-qr .qr { width: 0.95in; height: 0.95in; }
   .doc-from { font-size: 10.5pt; }
   .doc-title h1 { font-size: 15pt; }
   .doc-meta dt, .doc-lines th, .doc-section h3 { font-size: 7.5pt; }

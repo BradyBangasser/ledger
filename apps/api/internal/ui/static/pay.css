@@ -5,16 +5,20 @@
 .pay-top .from { font-weight: 600; color: var(--text-2); }
 
 .pay-panel {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: center;
+  display: grid; grid-template-columns: minmax(170px, 1fr) minmax(220px, 280px) auto; gap: 24px; align-items: center;
   padding: 22px 24px; margin-bottom: 16px;
   background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-sm);
 }
 .pay-panel .label { color: var(--text-2); font-size: 13px; font-weight: 500; }
 .pay-panel .amount { font-size: 34px; font-weight: 700; letter-spacing: -.025em; font-variant-numeric: tabular-nums; line-height: 1.15; }
-.pay-panel .when { color: var(--text-2); font-size: 13.5px; margin-top: 2px; }
+.pay-panel .when { color: var(--text-2); font-size: 13.5px; margin-top: 2px; white-space: nowrap; }
 .pay-panel .when.overdue { color: var(--red); font-weight: 550; }
-.pay-actions { display: grid; gap: 8px; min-width: 230px; }
+.pay-actions { display: grid; gap: 8px; min-width: 0; }
 .pay-actions form { margin: 0; }
+.pay-qr { display: grid; justify-items: center; gap: 6px; padding-left: 24px; border-left: 1px solid var(--border); }
+.pay-qr .qr { width: 104px; height: 104px; border-radius: 8px; }
+.pay-qr span { color: var(--text-3); font-size: 12px; }
+.pay-state { grid-column: 1 / -1; }
 .btn-venmo { background: #008cff; border-color: #008cff; color: #fff; }
 .btn-venmo:hover { background: #0074d4; border-color: #0074d4; }
 .pay-hint { color: var(--text-3); font-size: 12.5px; text-align: center; }
@@ -29,7 +33,8 @@
 
 @media (max-width: 640px) {
   .pay-panel { grid-template-columns: 1fr; padding: 20px; }
+  .pay-qr { display: none; }
   .pay-actions { min-width: 0; }
   .pay-top .btn span { display: none; }
 }
-@media print { .pay { padding: 0; max-width: none; } }
+@media print { .pay { padding: 0.6in 0.65in; max-width: none; } }

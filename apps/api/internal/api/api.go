@@ -36,6 +36,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.Handle("POST /v1/invoices", a.Authed("invoices:write", a.createInvoice))
 	mux.Handle("GET /v1/invoices", a.Authed("invoices:read", a.listInvoices))
 	mux.Handle("GET /v1/invoices/{id}", a.Authed("invoices:read", a.getInvoice))
+	mux.Handle("PATCH /v1/invoices/{id}", a.Authed("invoices:write", a.updateInvoice))
 	mux.Handle("POST /v1/invoices/{id}/void", a.Authed("invoices:write", a.voidInvoice))
 	mux.Handle("POST /v1/invoices/{id}/payments", a.Authed("payments:write", a.recordPayment))
 }
@@ -78,7 +79,8 @@ func (a *API) Authed(scope string, h HandlerFunc) http.Handler {
 			})
 			return
 		}
-		h(w, r, p)
+		ctx := store.WithActor(r.Context(), store.Actor{Kind: "app", Name: p.AppName + " (" + p.KeyName + " key)"})
+		h(w, r.WithContext(ctx), p)
 	})
 }
 

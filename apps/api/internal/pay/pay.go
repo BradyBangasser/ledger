@@ -6,6 +6,7 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"io"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/bbangasser/ledger/apps/api/internal/files"
 	"github.com/bbangasser/ledger/apps/api/internal/money"
@@ -78,6 +80,7 @@ func headers(h http.Handler) http.Handler {
 }
 
 type view struct {
+	PDFName       string // file name for a saved PDF, without spaces
 	BusinessName  string
 	BusinessEmail string
 	LogoURL       string
@@ -101,6 +104,11 @@ func (p *Pay) show(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Something went wrong. Please try again shortly.", http.StatusInternalServerError)
 		return
 	}
+	if r.URL.Query().Get("preview") == "" {
+		if err := p.store.LogInvoiceViewed(r.Context(), inv); err != nil {
+			slog.Warn("log invoice view", "err", err)
+		}
+	}
 	p.render(w, r, http.StatusOK, inv, "")
 }
 
@@ -108,6 +116,7 @@ const maxPolls = 10
 
 func (p *Pay) render(w http.ResponseWriter, r *http.Request, status int, inv store.Invoice, errMsg string) {
 	v := view{
+		PDFName:       PDFName(p.cfg.BusinessName, inv),
 		BusinessName:  p.cfg.BusinessName,
 		BusinessEmail: p.cfg.BusinessEmail,
 		Invoice:       inv,
@@ -180,6 +189,7 @@ func (p *Pay) checkout(w http.ResponseWriter, r *http.Request) {
 		p.render(w, r, http.StatusBadGateway, inv, "Card payments aren't available right now. Please try again in a few minutes.")
 		return
 	}
+	_ = p.store.LogCheckoutStarted(r.Context(), inv, inv.AmountDueCents)
 	http.Redirect(w, r, session.URL, http.StatusSeeOther)
 }
 
@@ -221,7 +231,7 @@ func (p *Pay) stripeWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	dup, err := p.store.ApplyProviderEvent(r.Context(), "stripe", ev.ID, ev.Type, body, pay)
+	dup, err := p.store.ApplyProviderEvent(store.WithActor(r.Context(), store.ActorStripe), "stripe", ev.ID, ev.Type, body, pay)
 	if err != nil {
 		slog.Error("apply stripe event", "event", ev.ID, "type", ev.Type, "err", err)
 		http.Error(w, "failed to process event", http.StatusInternalServerError) // Stripe will retry
@@ -254,4 +264,40 @@ func (p *Pay) logo(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 	}
 	_, _ = io.Copy(w, src)
+}
+
+// PDFName is the file name for a saved invoice, e.g.
+// Brady-Bangasser_INV-KHZD-PF4B-rev2_Priya-Natarajan. No spaces or punctuation that file
+// systems or email clients mangle.
+func PDFName(business string, inv store.Invoice) string {
+	label := inv.Label
+	if inv.Revision > 1 {
+		label += fmt.Sprintf("-rev%d", inv.Revision)
+	}
+	parts := []string{slug(business), label, slug(inv.Client.Name)}
+	out := parts[:0]
+	for _, p := range parts {
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, "_")
+}
+
+// slug turns "Brady Bangasser" into "Brady-Bangasser", keeping letters and digits only.
+func slug(s string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range s {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			if dash && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			b.WriteRune(r)
+			dash = false
+		} else {
+			dash = true
+		}
+	}
+	return b.String()
 }

@@ -36,12 +36,16 @@ func (s *Store) SetLogo(ctx context.Context, l *Logo) (*Logo, error) {
 		return nil, err
 	}
 	if l == nil {
-		_, err = s.pool.Exec(ctx, `DELETE FROM settings WHERE key = 'logo'`)
-		return prev, err
+		if _, err = s.pool.Exec(ctx, `DELETE FROM settings WHERE key = 'logo'`); err != nil {
+			return prev, err
+		}
+		return prev, logEvent(ctx, s.pool, logEntry{Action: "logo.removed", Summary: "Removed the invoice logo"})
 	}
 	raw, _ := json.Marshal(l)
-	_, err = s.pool.Exec(ctx, `
+	if _, err = s.pool.Exec(ctx, `
 		INSERT INTO settings (key, value) VALUES ('logo', $1)
-		ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()`, raw)
-	return prev, err
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()`, raw); err != nil {
+		return prev, err
+	}
+	return prev, logEvent(ctx, s.pool, logEntry{Action: "logo.updated", Summary: "Uploaded a new invoice logo"})
 }

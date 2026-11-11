@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/bbangasser/ledger/apps/api/internal/apikey"
@@ -103,7 +105,8 @@ func (s *Store) CreateKey(ctx context.Context, appID string, in KeyInput) (APIKe
 	if err != nil {
 		return APIKey{}, "", err
 	}
-	return k, plaintext, nil
+	return k, plaintext, logEvent(ctx, s.pool, logEntry{Action: "key.created",
+		Summary: fmt.Sprintf("Created API key %q (%s)", k.Name, strings.Join(k.Scopes, ", ")), AppID: appID})
 }
 
 // UpdateKey changes a key's name, scopes and expiry. Revoked keys stay revoked.
@@ -111,18 +114,29 @@ func (s *Store) UpdateKey(ctx context.Context, appID, keyID string, in KeyInput)
 	if !validID(appID) {
 		return ErrNotFound
 	}
-	return s.execOne(ctx, keyID, `
+	if err := s.execOne(ctx, keyID, `
 		UPDATE api_keys SET name = $3, scopes = $4, expires_at = $5
-		WHERE id = $1 AND app_id = $2`, appID, in.Name, in.Scopes, in.ExpiresAt)
+		WHERE id = $1 AND app_id = $2`, appID, in.Name, in.Scopes, in.ExpiresAt); err != nil {
+		return err
+	}
+	expiry := "never expires"
+	if in.ExpiresAt != nil {
+		expiry = "expires " + in.ExpiresAt.UTC().Format("Jan 2, 2006")
+	}
+	return logEvent(ctx, s.pool, logEntry{Action: "key.updated",
+		Summary: fmt.Sprintf("Updated API key %q: %s; %s", in.Name, strings.Join(in.Scopes, ", "), expiry), AppID: appID})
 }
 
 func (s *Store) RevokeKey(ctx context.Context, appID, keyID string) error {
 	if !validID(appID) {
 		return ErrNotFound
 	}
-	return s.execOne(ctx, keyID, `
+	if err := s.execOne(ctx, keyID, `
 		UPDATE api_keys SET revoked_at = coalesce(revoked_at, now())
-		WHERE id = $1 AND app_id = $2`, appID)
+		WHERE id = $1 AND app_id = $2`, appID); err != nil {
+		return err
+	}
+	return logEvent(ctx, s.pool, logEntry{Action: "key.revoked", Summary: "Revoked an API key", AppID: appID})
 }
 
 // Principal is the identity behind an authenticated API request.

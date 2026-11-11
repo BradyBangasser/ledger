@@ -81,6 +81,11 @@
     </section>
 
     <section class="card">
+      <div class="card-head"><h2>Activity</h2>{{if .MoreEvents}}<a href="/admin/activity?client={{$c.ID}}">View all</a>{{end}}</div>
+      {{if .Events}}{{template "event_list" dict "Events" .Events "Now" .Now "Context" "client"}}{{else}}<div class="card-body muted">No activity yet.</div>{{end}}
+    </section>
+
+    <section class="card">
       <div class="card-head"><h2>Relationships</h2><button type="button" class="btn btn-ghost btn-sm" data-dialog="rel-dialog"{{if not .Others}} disabled title="Add another client first"{{end}}>{{icon "plus"}}Add</button></div>
       {{if .Relations}}
       <ul class="rel-list">

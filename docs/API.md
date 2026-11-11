@@ -32,7 +32,7 @@ Each key has **scopes**. A request missing the needed scope gets `403 insufficie
 | `clients:read` | `GET /v1/clients`, `GET /v1/clients/{ref}` |
 | `clients:write` | `PUT /v1/clients/{ref}` |
 | `invoices:read` | `GET /v1/invoices`, `GET /v1/invoices/{id}` |
-| `invoices:write` | `POST /v1/invoices`, `POST /v1/invoices/{id}/void` |
+| `invoices:write` | `POST /v1/invoices`, `PATCH /v1/invoices/{id}`, `POST /v1/invoices/{id}/void` |
 | `payments:write` | `POST /v1/invoices/{id}/payments` |
 
 Keys can expire and can be revoked. Check a key with:
@@ -139,7 +139,9 @@ GET /v1/clients?q=smith&limit=50&starting_after={id}
 {
   "id": "c1d2…",
   "number": 1001,
-  "label": "INV-1001",
+  "code": "7KQ49XWM",
+  "label": "INV-7KQ4-9XWM",
+  "revision": 1,
   "client": { "id": "5b7d…", "external_ref": "person-42", "name": "Sam Smith", "email": "sam@example.com" },
   "external_ref": "order-881",
   "status": "open",
@@ -170,7 +172,8 @@ GET /v1/clients?q=smith&limit=50&starting_after={id}
 |---|---|
 | `status` | `open` → `paid` once payments and credits cover the total, or `open` → `void`. Paid and void are final. Open invoices can be edited in the admin UI, which sends `invoice.updated`. |
 | `amount_due_cents` | `total_cents − amount_paid_cents` while open; `0` once paid or void |
-| `label` | The invoice number to show people. Numbers are unique across all apps. |
+| `label` | The invoice ID to show people, e.g. `INV-7KQ4-9XWM`. Built from a random `code` so it doesn't reveal how many invoices exist; unique across all apps. It's also what clients put in their Venmo note. `number` is an internal sequence; don't show it. |
+| `revision` | Starts at 1 and goes up every time the invoice is edited. |
 | `pay_url` | Ledger's hosted pay page. Send it to the client. It is secret: anyone with the link can see the invoice. |
 | `lines`, `payments` | Left out of list responses, and when empty |
 
@@ -221,6 +224,30 @@ GET /v1/invoices?status=open&client_ref=person-42&external_ref=order-881
 
 All filters are optional. `status` is `open`, `paid` or `void`.
 
+### Update an invoice
+
+```http
+PATCH /v1/invoices/{id}
+```
+```json
+{
+  "lines": [{ "description": "Dues", "quantity": 2, "unit_amount_cents": 4500 }],
+  "if_revision": 1
+}
+```
+
+Changes an **open** invoice. Fields you leave out stay as they are. `memo` and `due_date`
+can be cleared with `null`. `lines`, when present, replaces every line. Each edit bumps
+`revision` and sends an `invoice.updated` webhook.
+
+| Field | |
+|---|---|
+| `lines` | Same rules as on create. The new total can't be less than what's already been paid; if it equals it, the invoice becomes `paid`. |
+| `memo`, `due_date` | As on create, or `null` to clear |
+| `if_revision` | Optional. The edit fails with `409` unless the invoice is still at this revision, so you don't overwrite a change made in the admin UI. |
+
+Paid and void invoices return `409`.
+
 ### Void an invoice
 
 ```http
@@ -270,7 +297,7 @@ something happens to one of your invoices.
 | `invoice.created` | `{ invoice }` | An invoice was created (via the API or admin UI) |
 | `payment.created` | `{ payment, invoice }` | Any payment was recorded: card, Venmo, cash, other, or a credit applied in the admin UI |
 | `invoice.paid` | `{ invoice }` | Payments now cover the total |
-| `invoice.updated` | `{ invoice }` | The invoice's lines, notes or due date were edited in the admin UI |
+| `invoice.updated` | `{ invoice }` | The invoice's lines, notes or due date were edited, in the admin UI or with `PATCH` |
 | `invoice.voided` | `{ invoice }` | The invoice was voided |
 | `ping` | `{ app }` | You clicked **Send test event** in the admin UI |
 
@@ -356,7 +383,7 @@ away, so update your app's copy as soon as you rotate it.
    period id), then show or send the returned `pay_url`.
 3. **Handle webhooks:** on `invoice.paid`, mark the thing paid in your app. Find it by
    `data.invoice.external_ref`.
-4. **Venmo:** the pay page links to Venmo with the amount and `INV-1001` prefilled in the
+4. **Venmo:** the pay page links to Venmo with the amount and `INV-7KQ4-9XWM` prefilled in the
    note. Venmo can't tell ledger about the payment, so record it in the admin UI or with
    `POST /v1/invoices/{id}/payments` once you see it arrive.
 5. **Cancel:** if the charge no longer applies, `POST /v1/invoices/{id}/void`.

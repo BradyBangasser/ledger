@@ -24,12 +24,12 @@ func TestEditInvoiceAndCredit(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Can't edit the total below what's been paid.
-	_, err := st.UpdateInvoice(ctx, inv.ID, store.InvoiceEdit{Lines: []store.LineInput{{Description: "A", Quantity: 1, UnitAmountCents: 2000}}})
+	_, err := st.UpdateInvoice(ctx, "", inv.ID, store.InvoiceEdit{Lines: []store.LineInput{{Description: "A", Quantity: 1, UnitAmountCents: 2000}}})
 	var ie *store.InputError
 	if !errors.As(err, &ie) {
 		t.Fatalf("edit below paid: %v", err)
 	}
-	got, err := st.UpdateInvoice(ctx, inv.ID, store.InvoiceEdit{Memo: ptr("New memo"), DueDate: ptr("2027-01-31"), Lines: []store.LineInput{
+	got, err := st.UpdateInvoice(ctx, "", inv.ID, store.InvoiceEdit{Memo: ptr("New memo"), DueDate: ptr("2027-01-31"), Lines: []store.LineInput{
 		{Description: "A", Quantity: 2, UnitAmountCents: 4000}, {Description: "B", Quantity: 1, UnitAmountCents: 500},
 	}})
 	if err != nil || got.TotalCents != 8500 || got.AmountDueCents != 5500 || len(got.Lines) != 2 || *got.Memo != "New memo" || *got.DueDate != "2027-01-31" {
@@ -47,7 +47,7 @@ func TestEditInvoiceAndCredit(t *testing.T) {
 	if got.Status != store.InvoicePaid || got.PaidCents() != 3000 || got.CreditCents() != 5500 {
 		t.Fatalf("after credit: status %s paid %d credit %d", got.Status, got.PaidCents(), got.CreditCents())
 	}
-	if _, err := st.UpdateInvoice(ctx, inv.ID, store.InvoiceEdit{Lines: []store.LineInput{{Description: "A", Quantity: 1, UnitAmountCents: 100}}}); err == nil {
+	if _, err := st.UpdateInvoice(ctx, "", inv.ID, store.InvoiceEdit{Lines: []store.LineInput{{Description: "A", Quantity: 1, UnitAmountCents: 100}}}); err == nil {
 		t.Fatal("paid invoices can't be edited")
 	}
 	o, _ := st.Overview(ctx)
@@ -58,7 +58,7 @@ func TestEditInvoiceAndCredit(t *testing.T) {
 	// Editing so the total equals what's paid marks the invoice paid and notifies the app.
 	inv2, _, _ := st.CreateInvoice(ctx, app.ID, store.InvoiceInput{ClientRef: "p", Lines: []store.LineInput{{Description: "X", Quantity: 1, UnitAmountCents: 5000}}})
 	st.RecordPayment(ctx, app.ID, inv2.ID, store.PaymentInput{Method: "cash", AmountCents: 2000})
-	got, _ = st.UpdateInvoice(ctx, inv2.ID, store.InvoiceEdit{Lines: []store.LineInput{{Description: "X", Quantity: 1, UnitAmountCents: 2000}}})
+	got, _ = st.UpdateInvoice(ctx, "", inv2.ID, store.InvoiceEdit{Lines: []store.LineInput{{Description: "X", Quantity: 1, UnitAmountCents: 2000}}})
 	if got.Status != store.InvoicePaid {
 		t.Fatalf("edit to paid amount: %s", got.Status)
 	}

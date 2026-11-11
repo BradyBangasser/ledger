@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -64,14 +65,22 @@ func (s *Store) AddRelation(ctx context.Context, clientID, relatedID, label, rev
 	if reverse == "" {
 		reverse = label
 	}
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO client_relations (client_id, related_id, label, reverse_label)
-		SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM clients WHERE id = $2)`,
-		clientID, relatedID, label, reverse)
+	var otherName string
+	err := s.pool.QueryRow(ctx, `
+		WITH ins AS (
+			INSERT INTO client_relations (client_id, related_id, label, reverse_label)
+			SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM clients WHERE id = $2)
+			RETURNING related_id)
+		SELECT c.name FROM ins JOIN clients c ON c.id = ins.related_id`,
+		clientID, relatedID, label, reverse).Scan(&otherName)
 	if err = mapErr(err); err == ErrConflict {
 		return invalid("related", "they're already connected; remove the existing relationship first")
+	} else if err == ErrNotFound {
+		return invalid("related", "pick who they're related to")
+	} else if err != nil {
+		return err
 	}
-	return err
+	return logEvent(ctx, s.pool, logEntry{Action: "relation.added", Summary: fmt.Sprintf("Linked %s (%s)", otherName, label), ClientID: clientID})
 }
 
 // DeleteRelation removes a relation, as long as it involves clientID.
@@ -79,7 +88,10 @@ func (s *Store) DeleteRelation(ctx context.Context, clientID, relationID string)
 	if !validID(clientID) {
 		return ErrNotFound
 	}
-	return s.execOne(ctx, relationID, `DELETE FROM client_relations WHERE id = $1 AND (client_id = $2 OR related_id = $2)`, clientID)
+	if err := s.execOne(ctx, relationID, `DELETE FROM client_relations WHERE id = $1 AND (client_id = $2 OR related_id = $2)`, clientID); err != nil {
+		return err
+	}
+	return logEvent(ctx, s.pool, logEntry{Action: "relation.removed", Summary: "Removed a relationship", ClientID: clientID})
 }
 
 // ---- files ----
@@ -106,10 +118,14 @@ func (s *Store) AddFile(ctx context.Context, f File) (File, error) {
 	if !validID(f.ClientID) {
 		return File{}, ErrNotFound
 	}
-	return scanFile(s.pool.QueryRow(ctx, `
+	out, err := scanFile(s.pool.QueryRow(ctx, `
 		INSERT INTO client_files (client_id, filename, content_type, size_bytes, storage_key)
 		VALUES ($1, $2, $3, $4, $5) RETURNING `+fileColumns,
 		f.ClientID, f.Filename, f.ContentType, f.SizeBytes, f.StorageKey))
+	if err != nil {
+		return out, err
+	}
+	return out, logEvent(ctx, s.pool, logEntry{Action: "file.uploaded", Summary: "Uploaded " + out.Filename, ClientID: out.ClientID})
 }
 
 func (s *Store) ListFiles(ctx context.Context, clientID string) ([]File, error) {
@@ -135,5 +151,9 @@ func (s *Store) DeleteFile(ctx context.Context, clientID, fileID string) (File, 
 	if !validID(clientID) || !validID(fileID) {
 		return File{}, ErrNotFound
 	}
-	return scanFile(s.pool.QueryRow(ctx, `DELETE FROM client_files WHERE id = $1 AND client_id = $2 RETURNING `+fileColumns, fileID, clientID))
+	f, err := scanFile(s.pool.QueryRow(ctx, `DELETE FROM client_files WHERE id = $1 AND client_id = $2 RETURNING `+fileColumns, fileID, clientID))
+	if err != nil {
+		return f, err
+	}
+	return f, logEvent(ctx, s.pool, logEntry{Action: "file.deleted", Summary: "Deleted " + f.Filename, ClientID: clientID})
 }

@@ -290,6 +290,8 @@ type paymentForm struct{ Method, Amount, Note string }
 
 type invoiceView struct {
 	base
+	Events        []store.Event
+	MoreEvents    bool
 	Invoice       store.Invoice
 	Overdue       bool
 	PayURL        string
@@ -321,6 +323,10 @@ func (a *Admin) loadInvoiceView(r *http.Request) (invoiceView, error) {
 		return v, err
 	}
 	v.LogoURL = LogoURL(logo)
+	v.Events, v.MoreEvents, err = a.store.ListEvents(r.Context(), store.EventFilter{InvoiceID: inv.ID, Limit: 30})
+	if err != nil {
+		return v, err
+	}
 	if inv.Client.Email != nil && inv.Status == store.InvoiceOpen {
 		v.MailtoURL = mailto(*inv.Client.Email, inv, a.businessName, v.PayURL)
 	}
@@ -467,7 +473,7 @@ func (a *Admin) updateInvoice(w http.ResponseWriter, r *http.Request) {
 		a.renderEditInvoice(w, r, http.StatusUnprocessableEntity, inv, form, msg)
 		return
 	}
-	_, err = a.store.UpdateInvoice(r.Context(), inv.ID, store.InvoiceEdit{Memo: &form.Memo, DueDate: &form.DueDate, Lines: lines})
+	_, err = a.store.UpdateInvoice(r.Context(), "", inv.ID, store.InvoiceEdit{Memo: &form.Memo, DueDate: &form.DueDate, Lines: lines})
 	if msg, ok := inputMessage(err); ok {
 		a.renderEditInvoice(w, r, http.StatusUnprocessableEntity, inv, form, msg)
 		return

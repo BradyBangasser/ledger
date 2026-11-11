@@ -74,22 +74,38 @@ func (s *Store) CreateApp(ctx context.Context, in AppInput) (App, error) {
 		RETURNING id, name, webhook_url, webhook_secret, disabled_at, created_at`,
 		in.Name, in.WebhookURL, apikey.GenerateWebhookSecret()).
 		Scan(&a.ID, &a.Name, &a.WebhookURL, &a.WebhookSecret, &a.DisabledAt, &a.CreatedAt)
-	return a, mapErr(err)
+	if err = mapErr(err); err != nil {
+		return a, err
+	}
+	return a, logEvent(ctx, s.pool, logEntry{Action: "app.created", Summary: "Created app " + a.Name, AppID: a.ID})
 }
 
 func (s *Store) UpdateApp(ctx context.Context, id string, in AppInput) error {
-	return s.execOne(ctx, id, `UPDATE apps SET name = $2, webhook_url = $3 WHERE id = $1`, in.Name, in.WebhookURL)
+	if err := s.execOne(ctx, id, `UPDATE apps SET name = $2, webhook_url = $3 WHERE id = $1`, in.Name, in.WebhookURL); err != nil {
+		return err
+	}
+	return logEvent(ctx, s.pool, logEntry{Action: "app.updated", Summary: "Updated settings for " + in.Name, AppID: id})
 }
 
 // SetAppDisabled turns all of an app's keys off (or back on) without touching the keys themselves.
 func (s *Store) SetAppDisabled(ctx context.Context, id string, disabled bool) error {
-	return s.execOne(ctx, id, `
+	if err := s.execOne(ctx, id, `
 		UPDATE apps SET disabled_at = CASE WHEN $2 THEN coalesce(disabled_at, now()) ELSE NULL END
-		WHERE id = $1`, disabled)
+		WHERE id = $1`, disabled); err != nil {
+		return err
+	}
+	action, summary := "app.enabled", "Enabled the app"
+	if disabled {
+		action, summary = "app.disabled", "Disabled the app; all of its keys are rejected"
+	}
+	return logEvent(ctx, s.pool, logEntry{Action: action, Summary: summary, AppID: id})
 }
 
 func (s *Store) RotateWebhookSecret(ctx context.Context, id string) error {
-	return s.execOne(ctx, id, `UPDATE apps SET webhook_secret = $2 WHERE id = $1`, apikey.GenerateWebhookSecret())
+	if err := s.execOne(ctx, id, `UPDATE apps SET webhook_secret = $2 WHERE id = $1`, apikey.GenerateWebhookSecret()); err != nil {
+		return err
+	}
+	return logEvent(ctx, s.pool, logEntry{Action: "app.secret_rotated", Summary: "Rotated the webhook signing secret", AppID: id})
 }
 
 // execOne runs an update keyed by id and reports ErrNotFound when no row matched.

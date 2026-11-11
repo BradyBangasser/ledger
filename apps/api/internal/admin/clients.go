@@ -156,6 +156,8 @@ type relationForm struct{ Related, Label, Reverse string }
 
 type clientView struct {
 	base
+	Events      []store.Event
+	MoreEvents  bool
 	Client      store.Client
 	Invoices    []store.Invoice
 	HasMore     bool
@@ -183,6 +185,9 @@ func (a *Admin) loadClientView(r *http.Request) (clientView, error) {
 		return v, err
 	}
 	if v.Files, err = a.store.ListFiles(r.Context(), c.ID); err != nil {
+		return v, err
+	}
+	if v.Events, v.MoreEvents, err = a.store.ListEvents(r.Context(), store.EventFilter{ClientID: c.ID, Limit: 12}); err != nil {
 		return v, err
 	}
 	all, err := a.store.AllClients(r.Context())

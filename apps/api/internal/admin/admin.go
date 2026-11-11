@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"html/template"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -91,7 +92,7 @@ func New(st *store.Store, cfg Config) (*Admin, error) {
 	funcs["inc"] = func(n int) int { return n + 1 }
 	funcs["bytes"] = humanBytes
 	for _, name := range []string{"login", "overview", "apps", "app", "key_created", "key_edit", "error",
-		"clients", "client", "invoices", "invoice_new", "invoice", "webhooks", "webhook", "settings"} {
+		"clients", "client", "invoices", "invoice_new", "invoice", "webhooks", "webhook", "settings", "activity"} {
 		t, err := template.New(name).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html")
 		if err == nil {
 			t, err = t.ParseFS(ui.Templates, "templates/*.html")
@@ -132,6 +133,7 @@ func (a *Admin) Register(mux *http.ServeMux) {
 	a.registerBilling(m)
 	a.registerWebhooks(m)
 	a.registerSettings(m)
+	a.registerActivity(m)
 
 	// Reject cross-site form posts (CSRF) and keep secrets out of caches.
 	protected := http.NewCrossOriginProtection().Handler(m)
@@ -153,7 +155,7 @@ func (a *Admin) authed(h http.HandlerFunc) http.Handler {
 			}
 			return
 		}
-		h(w, r)
+		h(w, r.WithContext(store.WithActor(r.Context(), store.ActorAdmin)))
 	})
 }
 
@@ -295,6 +297,7 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 	next := safeNext(r.PostFormValue("next"))
 	got := sha256.Sum256([]byte(r.PostFormValue("password")))
 	if subtle.ConstantTimeCompare(got[:], a.passwordHash[:]) != 1 {
+		_ = a.store.Log(store.WithActor(r.Context(), store.Actor{Kind: "system", Name: clientIP(r)}), "admin.login_failed", "Failed admin sign-in from "+clientIP(r))
 		time.Sleep(a.failDelay) // slow down guessing
 		v := loginView{a.base(r, "Sign in"), next}
 		v.Error = "Wrong password."
@@ -302,6 +305,7 @@ func (a *Admin) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.sessions.issue(w)
+	_ = a.store.Log(store.WithActor(r.Context(), store.ActorAdmin), "admin.login", "Signed in from "+clientIP(r))
 	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
@@ -395,7 +399,9 @@ func (a *Admin) createApp(w http.ResponseWriter, r *http.Request) {
 
 type appView struct {
 	base
-	Tab           string // keys | webhooks | settings
+	Tab           string // keys | webhooks | activity | settings
+	Events        []store.Event
+	MoreEvents    bool
 	App           store.App
 	Keys          []store.APIKey
 	Deliveries    []store.Delivery
@@ -422,11 +428,16 @@ func (a *Admin) loadAppView(r *http.Request) (appView, error) {
 		v.Settings.WebhookURL = *app.WebhookURL
 	}
 	switch v.Tab = r.URL.Query().Get("tab"); v.Tab {
-	case "webhooks", "settings":
+	case "webhooks", "settings", "activity":
 	default:
 		v.Tab = "keys"
 	}
-	v.Deliveries, _, err = a.store.ListDeliveries(r.Context(), store.DeliveryFilter{AppID: id, Limit: 8})
+	if v.Deliveries, _, err = a.store.ListDeliveries(r.Context(), store.DeliveryFilter{AppID: id, Limit: 8}); err != nil {
+		return v, err
+	}
+	if v.Tab == "activity" {
+		v.Events, v.MoreEvents, err = a.store.ListEvents(r.Context(), store.EventFilter{AppID: id, Limit: 50})
+	}
 	return v, err
 }
 
@@ -669,4 +680,17 @@ func humanBytes(n int64) string {
 	default:
 		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
 	}
+}
+
+// clientIP is the address the request came from, preferring a proxy's X-Forwarded-For.
+func clientIP(r *http.Request) string {
+	if f := r.Header.Get("X-Forwarded-For"); f != "" {
+		ip, _, _ := strings.Cut(f, ",")
+		return strings.TrimSpace(ip)
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }

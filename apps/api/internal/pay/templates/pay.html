@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-pdf-name="{{.PDFName}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>{{.Invoice.Label}} from {{.BusinessName}}</title>
+<title>{{.BusinessName}} - Invoice {{.Invoice.Label}}{{if gt .Invoice.Revision 1}} (rev {{.Invoice.Revision}}){{end}} - {{.Invoice.Client.Name}}</title>
 <link rel="stylesheet" href="{{asset "base.css"}}">
 <link rel="stylesheet" href="{{asset "pay.css"}}">
 </head>
@@ -44,6 +44,12 @@
       <div class="pay-hint">Keep “{{$i.Label}}” in the Venmo note so your payment is matched.</div>
       {{end}}
     </div>
+    {{if $i.PayURL}}
+    <div class="pay-qr" title="Open this page on your phone">
+      {{qr $i.PayURL}}
+      <span>Pay on your phone</span>
+    </div>
+    {{end}}
     {{else}}
     <div class="pay-hint" style="text-align: left">Contact {{.BusinessName}}{{if .BusinessEmail}} at <a href="mailto:{{.BusinessEmail}}">{{.BusinessEmail}}</a>{{end}} to arrange payment.</div>
     {{end}}
@@ -60,6 +66,14 @@
 
   <p class="pay-foot no-print">Questions? Contact {{.BusinessName}}{{if .BusinessEmail}} at <a href="mailto:{{.BusinessEmail}}">{{.BusinessEmail}}</a>{{end}}.</p>
 </main>
+<script>
+// Chrome names a saved PDF after the page title, so swap in a space-free name while printing.
+(() => {
+  const title = document.title, pdf = document.documentElement.dataset.pdfName;
+  addEventListener("beforeprint", () => { if (pdf) document.title = pdf; });
+  addEventListener("afterprint", () => { document.title = title; });
+})();
+</script>
 {{if .PollNext}}
 <script>setTimeout(() => { location.replace(location.pathname + '?checkout=success&n={{.PollNext}}'); }, 2000);</script>
 {{end}}

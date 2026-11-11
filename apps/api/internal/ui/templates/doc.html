@@ -4,6 +4,9 @@
 */}}
 {{define "invoice_doc"}}{{$i := .Invoice}}{{$open := eq (print $i.Status) "open"}}
 <article class="doc">
+  {{if .LogoURL}}<img class="doc-watermark" src="{{.LogoURL}}" alt="" aria-hidden="true">{{end}}
+  {{if eq (print $i.Status) "paid"}}<div class="doc-stamp doc-stamp-paid" aria-hidden="true">Paid</div>
+  {{else if eq (print $i.Status) "void"}}<div class="doc-stamp doc-stamp-void" aria-hidden="true">Void</div>{{end}}
   <header class="doc-head">
     <div class="doc-brand">
       {{if .LogoURL}}<img class="doc-logo" src="{{.LogoURL}}" alt="{{.BusinessName}}">{{end}}
@@ -12,7 +15,7 @@
     </div>
     <div class="doc-title">
       <h1>Invoice</h1>
-      <div class="doc-number">{{$i.Label}}</div>
+      <div class="doc-number">{{$i.Label}}{{if gt $i.Revision 1}} · Rev {{$i.Revision}}{{end}}</div>
       {{if .Overdue}}<span class="badge badge-overdue">Overdue</span>
       {{else if eq (print $i.Status) "paid"}}<span class="badge badge-paid">Paid</span>
       {{else if eq (print $i.Status) "void"}}<span class="badge badge-void">Void</span>{{end}}
@@ -36,12 +39,20 @@
     </tbody>
   </table>
 
+  <div class="doc-bottom">
+  {{if and $open $i.PayURL}}
+  <div class="doc-qr">
+    {{qr $i.PayURL}}
+    <div><strong>Scan to pay</strong><span>Card or Venmo</span></div>
+  </div>
+  {{end}}
   <div class="doc-totals">
     <div class="grand"><span>Total</span><span>{{usd $i.TotalCents}}</span></div>
     {{with $i.PaidCents}}<div class="muted"><span>Paid</span><span>−{{usd .}}</span></div>{{end}}
     {{with $i.CreditCents}}<div class="muted"><span>Credit</span><span>−{{usd .}}</span></div>{{end}}
     {{if $open}}<div class="due"><span>Amount due</span><span>{{usd $i.AmountDueCents}}</span></div>
     {{else if eq (print $i.Status) "paid"}}<div class="due"><span>Balance</span><span>{{usd 0}}</span></div>{{end}}
+  </div>
   </div>
 
   {{if $i.Payments}}

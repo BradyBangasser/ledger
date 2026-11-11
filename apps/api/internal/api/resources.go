@@ -1,8 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -203,4 +205,55 @@ func storeError(w http.ResponseWriter, r *http.Request, err error) {
 		slog.Error("api request", "method", r.Method, "path", r.URL.Path, "err", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "something went wrong")
 	}
+}
+
+// updateInvoice edits an open invoice. Fields left out of the body stay as they are; memo and
+// due_date can be cleared with null. lines, when present, replaces all lines.
+func (a *API) updateInvoice(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var raw map[string]json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "request body must be a JSON object")
+		return
+	}
+	cur, err := a.store.GetInvoice(r.Context(), p.AppID, r.PathValue("id"))
+	if err != nil {
+		storeError(w, r, err)
+		return
+	}
+	edit := store.InvoiceEdit{Memo: cur.Memo, DueDate: cur.DueDate}
+	for _, l := range cur.Lines {
+		edit.Lines = append(edit.Lines, store.LineInput{Description: l.Description, Quantity: l.Quantity, UnitAmountCents: l.UnitAmountCents})
+	}
+	for k, v := range raw {
+		var err error
+		switch k {
+		case "memo":
+			edit.Memo = nil
+			err = json.Unmarshal(v, &edit.Memo)
+		case "due_date":
+			edit.DueDate = nil
+			err = json.Unmarshal(v, &edit.DueDate)
+		case "lines":
+			edit.Lines = nil
+			dec := json.NewDecoder(bytes.NewReader(v))
+			dec.DisallowUnknownFields()
+			err = dec.Decode(&edit.Lines)
+		case "if_revision":
+			err = json.Unmarshal(v, &edit.IfRevision)
+		default:
+			writeError(w, http.StatusBadRequest, "invalid_json", fmt.Sprintf("unknown field %q; you can change memo, due_date and lines", k))
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_json", fmt.Sprintf("%s: %v", k, err))
+			return
+		}
+	}
+	inv, err := a.store.UpdateInvoice(r.Context(), p.AppID, cur.ID, edit)
+	if err != nil {
+		storeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, inv)
 }

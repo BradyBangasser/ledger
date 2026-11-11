@@ -134,6 +134,14 @@ func (s *Store) UpsertClient(ctx context.Context, appID, ref string, in ClientIn
 		return Client{}, false, mapErr(err)
 	}
 	c, err := s.GetClient(ctx, appID, id)
+	if err != nil {
+		return c, created, err
+	}
+	action, verb := "client.updated", "Updated"
+	if created {
+		action, verb = "client.created", "Added"
+	}
+	err = logEvent(ctx, s.pool, logEntry{Action: action, Summary: verb + " client " + c.Name, ClientID: c.ID, AppID: c.AppID})
 	return c, created, err
 }
 
@@ -201,10 +209,13 @@ func (s *Store) UpdateClient(ctx context.Context, id string, p ClientProfile) er
 	if err := p.validate(s.now()); err != nil {
 		return err
 	}
-	return s.execOne(ctx, id, `
+	if err := s.execOne(ctx, id, `
 		UPDATE clients SET kind = $2, name = $3, email = $4, phone = $5, birthday = $6::date,
 		       address = $7, website = $8, notes = $9
-		WHERE id = $1`, p.Kind, p.Name, p.Email, p.Phone, p.Birthday, p.Address, p.Website, p.Notes)
+		WHERE id = $1`, p.Kind, p.Name, p.Email, p.Phone, p.Birthday, p.Address, p.Website, p.Notes); err != nil {
+		return err
+	}
+	return logEvent(ctx, s.pool, logEntry{Action: "client.updated", Summary: "Updated details for " + p.Name, ClientID: id})
 }
 
 type ClientFilter struct {
@@ -313,13 +324,14 @@ func (s *Store) FindOrCreateDirectClient(ctx context.Context, in ClientInput) (C
 	}
 	ref := "direct-" + randomToken(6)
 	var id string
+	created := true
 	var err error
 	if in.Email != nil {
 		err = s.pool.QueryRow(ctx, `
 			INSERT INTO clients (external_ref, name, email, kind, phone) VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (lower(email)) WHERE app_id IS NULL AND email IS NOT NULL
 			DO UPDATE SET email = clients.email
-			RETURNING id`, ref, in.Name, in.Email, in.Kind, in.Phone).Scan(&id)
+			RETURNING id, xmax = 0`, ref, in.Name, in.Email, in.Kind, in.Phone).Scan(&id, &created)
 	} else {
 		err = s.pool.QueryRow(ctx, `INSERT INTO clients (external_ref, name, kind, phone) VALUES ($1, $2, $3, $4) RETURNING id`,
 			ref, in.Name, in.Kind, in.Phone).Scan(&id)
@@ -327,7 +339,11 @@ func (s *Store) FindOrCreateDirectClient(ctx context.Context, in ClientInput) (C
 	if err != nil {
 		return Client{}, mapErr(err)
 	}
-	return s.GetClient(ctx, "", id)
+	c, err := s.GetClient(ctx, "", id)
+	if err == nil && created {
+		err = logEvent(ctx, s.pool, logEntry{Action: "client.created", Summary: "Added client " + c.Name, ClientID: c.ID})
+	}
+	return c, err
 }
 
 // UpcomingBirthdays returns people whose birthday falls within the next `days` days, soonest first.

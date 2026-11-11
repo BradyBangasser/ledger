@@ -10,6 +10,7 @@
 <nav class="tabs" aria-label="App sections">
   <a href="/admin/apps/{{$app.ID}}"{{if eq .Tab "keys"}} aria-current="page"{{end}}>{{icon "key"}}API keys</a>
   <a href="/admin/apps/{{$app.ID}}?tab=webhooks"{{if eq .Tab "webhooks"}} aria-current="page"{{end}}>{{icon "zap"}}Webhooks</a>
+  <a href="/admin/apps/{{$app.ID}}?tab=activity"{{if eq .Tab "activity"}} aria-current="page"{{end}}>{{icon "history"}}Activity</a>
   <a href="/admin/apps/{{$app.ID}}?tab=settings"{{if eq .Tab "settings"}} aria-current="page"{{end}}>Settings</a>
 </nav>
 
@@ -96,6 +97,13 @@
   <div class="card-head"><h2>Recent deliveries</h2><a href="/admin/webhooks?app={{$app.ID}}">View all</a></div>
   {{if .Deliveries}}{{template "delivery_table" dict "Deliveries" .Deliveries "HideApp" true}}
   {{else}}<div class="card-body muted">Nothing sent yet.</div>{{end}}
+</section>
+{{end}}
+
+{{if eq .Tab "activity"}}
+<section class="card">
+  <div class="card-head"><h2>Activity</h2>{{if .MoreEvents}}<a href="/admin/activity?app={{$app.ID}}">View all</a>{{end}}</div>
+  {{if .Events}}{{template "event_list" dict "Events" .Events "Now" .Now "Context" "app"}}{{else}}<div class="card-body muted">No activity yet.</div>{{end}}
 </section>
 {{end}}
 

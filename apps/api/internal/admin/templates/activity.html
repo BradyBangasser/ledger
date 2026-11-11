@@ -1,0 +1,27 @@
+{{define "content"}}
+<div class="page-head">
+  <div><h1>Activity</h1><p class="sub">Everything that's happened: invoices, payments, clients, apps and sign-ins.</p></div>
+</div>
+
+<section class="card">
+  <div class="toolbar">
+    <nav class="segmented" aria-label="Category">
+      <a href="{{.FilterURL ""}}"{{if eq .Category ""}} aria-current="page"{{end}}>All</a>
+      <a href="{{.FilterURL "invoice"}}"{{if eq .Category "invoice"}} aria-current="page"{{end}}>Invoices</a>
+      <a href="{{.FilterURL "payment"}}"{{if eq .Category "payment"}} aria-current="page"{{end}}>Payments</a>
+      <a href="{{.FilterURL "client"}}"{{if eq .Category "client"}} aria-current="page"{{end}}>Clients</a>
+      <a href="{{.FilterURL "app"}}"{{if eq .Category "app"}} aria-current="page"{{end}}>Apps &amp; keys</a>
+      <a href="{{.FilterURL "security"}}"{{if eq .Category "security"}} aria-current="page"{{end}}>Sign-ins</a>
+      <a href="{{.FilterURL "system"}}"{{if eq .Category "system"}} aria-current="page"{{end}}>System</a>
+    </nav>
+    {{if or .ClientID .AppID .InvoiceID}}<a class="btn btn-sm btn-ghost" href="/admin/activity{{if .Category}}?category={{.Category}}{{end}}">{{icon "x"}}Clear filter</a>{{end}}
+  </div>
+  {{if .Error}}<div class="card-body"><div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div></div>{{end}}
+  {{if .Events}}
+    {{template "event_list" dict "Events" .Events "Now" .Now "Context" ""}}
+    {{if .HasMore}}<div class="pager"><a class="btn btn-sm" href="{{.NextURL}}">Older</a></div>{{end}}
+  {{else}}
+    <div class="empty"><div class="empty-icon">{{icon "history"}}</div><h3>Nothing here yet</h3><p>Activity appears as invoices, clients and apps change.</p></div>
+  {{end}}
+</section>
+{{end}}
