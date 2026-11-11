@@ -1,42 +1,48 @@
 {{define "content"}}
-<h1>Apps</h1>
-<p class="sub">Each app that bills through ledger gets its own API keys and webhook secret.</p>
+<div class="page-head">
+  <div><h1>Apps</h1><p class="sub">Projects that create clients and invoices through the API.</p></div>
+  <div class="actions"><button type="button" class="btn btn-primary" data-dialog="app-dialog">{{icon "plus"}}New app</button></div>
+</div>
 
-<section>
+<section class="card">
   {{if .Apps}}
-  <div class="table-wrap"><table>
-    <thead><tr><th>Name</th><th>Webhook URL</th><th>Active keys</th><th>Status</th><th>Created</th></tr></thead>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>App</th><th>API keys</th><th>Webhooks</th><th>Status</th><th>Created</th></tr></thead>
     <tbody>
-    {{range .Apps}}
-      <tr{{if .DisabledAt}} class="dim"{{end}}>
-        <td><a href="/admin/apps/{{.ID}}">{{.Name}}</a></td>
-        <td>{{if .WebhookURL}}<span class="mono">{{.WebhookURL}}</span>{{else}}<span class="hint">none</span>{{end}}</td>
-        <td>{{.ActiveKeys}} <span class="hint">of {{.TotalKeys}}</span></td>
-        <td>{{if .DisabledAt}}<span class="badge disabled">disabled</span>{{else}}<span class="badge active">enabled</span>{{end}}
-          {{$id := .ID}}{{with index $.Failed $id}}<a class="badge revoked" href="/admin/webhooks?app={{$id}}&status=failed">{{.}} failed webhook{{if gt . 1}}s{{end}}</a>{{end}}</td>
-        <td>{{ts .CreatedAt}}</td>
+    {{range .Apps}}{{$id := .ID}}
+      <tr data-href="/admin/apps/{{.ID}}"{{if .DisabledAt}} class="dim"{{end}}>
+        <td><a class="primary" href="/admin/apps/{{.ID}}">{{.Name}}</a><div class="secondary mono">{{if .WebhookURL}}{{.WebhookURL}}{{else}}No webhook URL{{end}}</div></td>
+        <td>{{.ActiveKeys}} active{{if ne .ActiveKeys .TotalKeys}} <span class="faint">of {{.TotalKeys}}</span>{{end}}</td>
+        <td>{{with index $.Failed $id}}<a class="badge badge-failed" href="/admin/webhooks?app={{$id}}&status=failed">{{.}} failed webhook{{if gt . 1}}s{{end}}</a>{{else}}<span class="faint">—</span>{{end}}</td>
+        <td>{{if .DisabledAt}}<span class="badge badge-disabled">Disabled</span>{{else}}<span class="badge badge-enabled">Enabled</span>{{end}}</td>
+        <td class="faint">{{day .CreatedAt}}</td>
       </tr>
     {{end}}
     </tbody>
   </table></div>
   {{else}}
-  <p class="empty">No apps yet. Create one below.</p>
+  <div class="empty">
+    <div class="empty-icon">{{icon "apps"}}</div>
+    <h3>No apps yet</h3>
+    <p>Add an app to let one of your projects create invoices and get webhooks when they're paid.</p>
+    <button type="button" class="btn btn-primary" data-dialog="app-dialog">{{icon "plus"}}New app</button>
+  </div>
   {{end}}
 </section>
 
-<section>
-  <h2>New app</h2>
-  {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
+<dialog id="app-dialog" aria-labelledby="app-title"{{if .OpenDialog}} data-open{{end}}>
   <form method="post" action="/admin/apps">
-    <div class="field">
-      <label for="name">Name</label>
-      <input type="text" id="name" name="name" value="{{.Form.Name}}" placeholder="boozasser" required maxlength="100">
+    <div class="dialog-head"><div><h2 id="app-title">New app</h2><p>You'll create its API key next.</p></div>
+      <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
+    <div class="dialog-body">
+      {{if .Error}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
+      <div class="field"><label for="name">Name</label>
+        <input type="text" id="name" autocomplete="off" data-1p-ignore name="name" value="{{.Form.Name}}" placeholder="boozasser" required maxlength="100"></div>
+      <div class="field"><label for="webhook_url">Webhook URL <span class="help">optional</span></label>
+        <input type="url" id="webhook_url" name="webhook_url" value="{{.Form.WebhookURL}}" placeholder="https://example.com/ledger/webhook">
+        <span class="help">Where ledger sends events like invoice.paid.</span></div>
     </div>
-    <div class="field">
-      <label for="webhook_url">Webhook URL <span class="hint">optional — where ledger sends invoice.paid and other events</span></label>
-      <input type="url" id="webhook_url" name="webhook_url" value="{{.Form.WebhookURL}}" placeholder="https://example.com/ledger/webhook">
-    </div>
-    <button>Create app</button>
+    <div class="dialog-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">Create app</button></div>
   </form>
-</section>
+</dialog>
 {{end}}

@@ -1,5 +1,10 @@
 {{define "content"}}
-<h1>{{.Title}}</h1>
-<div class="error">{{.Error}}</div>
-<p><a href="/admin/apps">Back to apps</a></p>
+<section class="card">
+  <div class="empty">
+    <div class="empty-icon">{{icon "alert"}}</div>
+    <h3>{{.Title}}</h3>
+    <p>{{.Error}}</p>
+    <a class="btn" href="/admin/">Go to overview</a>
+  </div>
+</section>
 {{end}}

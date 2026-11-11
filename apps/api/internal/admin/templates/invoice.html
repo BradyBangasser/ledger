@@ -1,91 +1,114 @@
-{{define "content"}}{{$i := .Invoice}}
-<p><a href="/admin/invoices">← Invoices</a></p>
-<h1>{{$i.Label}} {{template "status" dict "Invoice" $i "Now" .Now}}</h1>
-<p class="sub">
-  <a href="/admin/clients/{{$i.Client.ID}}">{{$i.Client.Name}}</a> · {{$i.AppName}}
-  {{if $i.ExternalRef}} · ref <span class="mono">{{$i.ExternalRef}}</span>{{end}}
-  · created {{ts $i.CreatedAt}}
-  {{if $i.DueDate}} · due {{$i.DueDate}}{{end}}
-</p>
-{{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
-{{with $i.RefundDueCents}}<div class="error" role="alert"><strong>Refund due: {{usd .}}.</strong>
-  A card payment arrived after this invoice was {{if eq (print $i.Status) "void"}}voided{{else}}already paid{{end}}. Refund it from the Stripe dashboard.</div>{{end}}
-
-<section>
-  {{if $i.Memo}}<p>{{$i.Memo}}</p>{{end}}
-  <div class="table-wrap"><table>
-    <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Amount</th></tr></thead>
-    <tbody>
-    {{range $i.Lines}}
-      <tr><td>{{.Description}}</td><td class="num">{{.Quantity}}</td><td class="num">{{usd .UnitAmountCents}}</td><td class="num">{{usd .AmountCents}}</td></tr>
-    {{end}}
-    </tbody>
-    <tfoot>
-      <tr><td colspan="3">Total</td><td class="num"><strong>{{usd $i.TotalCents}}</strong></td></tr>
-      <tr><td colspan="3">Paid</td><td class="num">{{usd $i.AmountPaidCents}}</td></tr>
-      {{if eq (print $i.Status) "open"}}<tr><td colspan="3">Due</td><td class="num"><strong>{{usd $i.AmountDueCents}}</strong></td></tr>{{end}}
-    </tfoot>
-  </table></div>
-</section>
-
-{{if eq (print $i.Status) "open"}}
-<section>
-  <h2>Pay link</h2>
-  <p class="hint">Send this to the client. They can pay by card or Venmo, depending on what's configured.</p>
-  <div class="row">
-    <code class="secret" id="paylink" style="flex: 1">{{.PayURL}}</code>
-    <button type="button" class="secondary" id="copy">Copy</button>
+{{define "content"}}{{$i := .Invoice}}{{$open := eq (print $i.Status) "open"}}
+<a class="crumbs" href="/admin/invoices">{{icon "back"}}Invoices</a>
+<div class="page-head">
+  <div>
+    <h1>{{$i.Label}} {{template "status" dict "Invoice" $i "Now" .Now}}</h1>
+    <p class="sub"><a href="/admin/clients/{{$i.Client.ID}}">{{$i.Client.Name}}</a> · {{template "source" $i}} · created {{day $i.CreatedAt}}</p>
   </div>
-</section>
-<script>
-document.getElementById('copy').addEventListener('click', async (e) => {
-  await navigator.clipboard.writeText(document.getElementById('paylink').textContent);
-  e.target.textContent = 'Copied';
-});
-</script>
+  <div class="actions">
+    <button type="button" class="btn" data-copy="{{.PayURL}}">{{icon "copy"}}<span>Copy link</span></button>
+    <a class="btn" href="{{.PayURL}}" target="_blank" rel="noreferrer">{{icon "external"}}View as client</a>
+  </div>
+</div>
+
+{{if .Error}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
+{{with $i.RefundDueCents}}
+<div class="alert alert-warn" role="alert">{{icon "alert"}}<span><strong>Refund due: {{usd .}}.</strong>
+  A card payment arrived after this invoice was {{if eq (print $i.Status) "void"}}voided{{else}}already paid{{end}}. Refund it from the Stripe dashboard.</span></div>
 {{end}}
 
-<section>
-  <h2>Payments</h2>
-  {{if $i.Payments}}
-  <div class="table-wrap"><table>
-    <thead><tr><th>When</th><th>Method</th><th>Note</th><th class="num">Amount</th></tr></thead>
-    <tbody>
-    {{range $i.Payments}}
-      <tr><td>{{ts .CreatedAt}}</td><td>{{.Method}}{{if and .Provider (eq (deref .Provider) "stripe")}} · <a href="https://dashboard.stripe.com/payments/{{deref .ProviderRef}}" target="_blank" rel="noreferrer">Stripe</a>{{end}}</td><td>{{if .Note}}{{.Note}}{{end}}{{if .ExternalRef}} <span class="hint mono">{{.ExternalRef}}</span>{{end}}</td><td class="num">{{usd .AmountCents}}</td></tr>
+<div class="split">
+  <div class="stack">
+    <div class="preview">{{template "invoice_doc" dict "Invoice" $i "BusinessName" .BusinessName "BusinessEmail" .BusinessEmail "Overdue" .Overdue}}</div>
+
+    <section class="card">
+      <div class="card-head"><h2>Payments</h2>{{if $open}}<button type="button" class="btn btn-sm" data-dialog="pay-dialog">{{icon "plus"}}Record payment</button>{{end}}</div>
+      {{if $i.Payments}}
+      <ul class="timeline">
+        {{range $i.Payments}}
+        <li>
+          <span class="dot">{{if eq .Method "card"}}{{icon "card"}}{{else}}{{icon "cash"}}{{end}}</span>
+          <div class="what">
+            <div class="primary">{{method .Method}}
+              {{if and .Provider (eq (deref .Provider) "stripe")}} · <a href="https://dashboard.stripe.com/payments/{{deref .ProviderRef}}" target="_blank" rel="noreferrer">View in Stripe</a>{{end}}</div>
+            <div class="secondary">{{ts .CreatedAt}}{{if .Note}} · {{.Note}}{{end}}{{if .ExternalRef}} · <span class="mono">{{.ExternalRef}}</span>{{end}}</div>
+          </div>
+          <span class="num primary">{{usd .AmountCents}}</span>
+        </li>
+        {{end}}
+      </ul>
+      {{else}}
+      <div class="card-body muted">No payments yet.</div>
+      {{end}}
+    </section>
+  </div>
+
+  <aside>
+    <section class="card card-body">
+      {{if $open}}
+        <div class="summary-label">Amount due</div>
+        <div class="summary-amount">{{usd $i.AmountDueCents}}</div>
+        {{if $i.DueDate}}<div class="{{if .Overdue}}badge badge-overdue plain{{else}}muted{{end}}" style="margin-top: 4px">Due {{day $i.DueDate}}</div>{{end}}
+      {{else if eq (print $i.Status) "paid"}}
+        <div class="summary-label">Paid in full</div>
+        <div class="summary-amount">{{usd $i.TotalCents}}</div>
+        <div class="muted">{{day $i.PaidAt}}</div>
+      {{else}}
+        <div class="summary-label">Voided</div>
+        <div class="summary-amount faint">{{usd $i.TotalCents}}</div>
+        <div class="muted">{{day $i.VoidedAt}}</div>
+      {{end}}
+      <div class="summary-rows">
+        <div><span>Total</span><span>{{usd $i.TotalCents}}</span></div>
+        <div><span>Paid</span><span>{{usd $i.AmountPaidCents}}</span></div>
+      </div>
+      {{if $open}}
+      <div class="actions-col">
+        <button type="button" class="btn btn-primary" data-dialog="pay-dialog">{{icon "cash"}}Record payment</button>
+        {{if .MailtoURL}}<a class="btn" href="{{.MailtoURL}}">{{icon "mail"}}Email to {{$i.Client.Name}}</a>{{end}}
+        <button type="button" class="btn" data-copy="{{.PayURL}}">{{icon "copy"}}<span>Copy pay link</span></button>
+      </div>
+      {{end}}
+    </section>
+
+    <section class="card card-body">
+      <dl class="dl">
+        <dt>Client</dt><dd><a href="/admin/clients/{{$i.Client.ID}}">{{$i.Client.Name}}</a>{{if $i.Client.Email}}<div class="faint">{{$i.Client.Email}}</div>{{end}}</dd>
+        <dt>Source</dt><dd>{{template "source" $i}}</dd>
+        {{if $i.ExternalRef}}<dt>Reference</dt><dd class="mono">{{$i.ExternalRef}}</dd>{{end}}
+        <dt>Created</dt><dd>{{ts $i.CreatedAt}}</dd>
+      </dl>
+    </section>
+
+    {{if and $open (eq $i.AmountPaidCents 0)}}
+    <form method="post" action="/admin/invoices/{{$i.ID}}/void"
+          data-confirm="Void {{$i.Label}}?" data-confirm-body="The client won't be able to pay it, and the pay link will show it as canceled. This can't be undone." data-confirm-ok="Void invoice" data-confirm-danger>
+      <button class="btn btn-danger btn-block">Void invoice</button>
+    </form>
     {{end}}
-    </tbody>
-  </table></div>
-  {{else}}
-  <p class="empty">No payments yet.</p>
-  {{end}}
+  </aside>
+</div>
 
-  {{if eq (print $i.Status) "open"}}
-  <h2 style="margin-top: 20px">Record a payment</h2>
+{{if $open}}
+<dialog id="pay-dialog" aria-labelledby="pay-title"{{if .PayDialog}} data-open{{end}}>
   <form method="post" action="/admin/invoices/{{$i.ID}}/payments">
-    <div class="row" style="align-items: end">
-      <div><label for="method">Method</label>
-        <select id="method" name="method" style="width: auto">
-          {{range $m := list "venmo" "cash" "other"}}<option value="{{$m}}"{{if eq $m $.PayForm.Method}} selected{{end}}>{{$m}}</option>{{end}}
-        </select></div>
-      <div><label for="amount">Amount ($)</label>
-        <input type="text" id="amount" name="amount" value="{{.PayForm.Amount}}" inputmode="decimal" style="width: 130px" required></div>
-      <div style="flex: 1; min-width: 200px"><label for="note">Note <span class="hint">optional</span></label>
-        <input type="text" id="note" name="note" value="{{.PayForm.Note}}" maxlength="1000" placeholder="Venmo @handle, check #, …"></div>
-      <button>Record</button>
+    <div class="dialog-head"><div><h2 id="pay-title">Record a payment</h2><p>For money you received outside the pay page's card checkout.</p></div>
+      <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
+    <div class="dialog-body">
+      {{if .PayDialog}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
+      <div class="grid-2" style="gap: 12px">
+        <div class="field"><label for="pay-method">Method</label>
+          <select id="pay-method" name="method">
+            {{range $m := list "venmo" "cash" "other"}}<option value="{{$m}}"{{if eq $m $.PayForm.Method}} selected{{end}}>{{if eq $m "venmo"}}Venmo{{else if eq $m "cash"}}Cash{{else}}Other{{end}}</option>{{end}}
+          </select></div>
+        <div class="field"><label for="pay-amount">Amount</label>
+          <div class="input-prefix"><span>$</span><input type="text" id="pay-amount" name="amount" value="{{.PayForm.Amount}}" inputmode="decimal" required></div></div>
+      </div>
+      <div class="field"><label for="pay-note">Note <span class="help">optional</span></label>
+        <input type="text" id="pay-note" name="note" value="{{.PayForm.Note}}" maxlength="1000" placeholder="Venmo @handle, check number…"></div>
     </div>
-    <p class="hint">Card payments made on the pay page are recorded automatically.</p>
+    <div class="dialog-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">Record payment</button></div>
   </form>
-  {{end}}
-</section>
-
-{{if and (eq (print $i.Status) "open") (eq $i.AmountPaidCents 0)}}
-<section>
-  <h2>Void</h2>
-  <p class="hint">Cancels the invoice. The app is notified, and the pay link stops working.</p>
-  <form method="post" action="/admin/invoices/{{$i.ID}}/void" onsubmit="return confirm('Void {{$i.Label}}?')">
-    <button class="danger">Void invoice</button>
-  </form>
-</section>
+</dialog>
 {{end}}
 {{end}}

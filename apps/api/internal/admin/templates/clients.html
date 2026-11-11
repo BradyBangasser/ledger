@@ -1,57 +1,63 @@
 {{define "content"}}
-<h1>Clients</h1>
-<p class="sub">People billed through ledger. Apps create these through the API; you can add them here too.</p>
+<div class="page-head">
+  <div><h1>Clients</h1><p class="sub">People you bill, directly or through your apps.</p></div>
+  <div class="actions"><button type="button" class="btn btn-primary" data-dialog="client-dialog">{{icon "plus"}}New client</button></div>
+</div>
 
-<section>
-  <form class="filters" method="get" action="/admin/clients">
-    <div><label for="f-app">App</label>
-      <select id="f-app" name="app"><option value="">All apps</option>
+<section class="card">
+  <div class="toolbar">
+    <form method="get" action="/admin/clients">
+      <div class="search">{{icon "search"}}<input type="search" name="q" value="{{.Query}}" placeholder="Search name, email or ref" aria-label="Search"></div>
+      <select name="app" aria-label="Source" data-autosubmit>
+        <option value="">All sources</option>
+        <option value="direct"{{if eq .FilterApp "direct"}} selected{{end}}>Direct</option>
         {{range .Apps}}<option value="{{.ID}}"{{if eq .ID $.FilterApp}} selected{{end}}>{{.Name}}</option>{{end}}
-      </select></div>
-    <div><label for="f-q">Search</label><input type="text" id="f-q" name="q" value="{{.Query}}" placeholder="Name, email or ref"></div>
-    <button class="secondary">Filter</button>
-  </form>
+      </select>
+    </form>
+  </div>
   {{if .Clients}}
-  <div class="table-wrap"><table>
-    <thead><tr><th>Name</th><th>Email</th><th>App</th><th>Ref</th><th class="num">Owes</th><th>Added</th></tr></thead>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Name</th><th>Source</th><th class="num">Owes</th><th>Added</th></tr></thead>
     <tbody>
     {{range .Clients}}
-      <tr>
-        <td><a href="/admin/clients/{{.ID}}">{{.Name}}</a></td>
-        <td>{{if .Email}}{{.Email}}{{else}}<span class="hint">—</span>{{end}}</td>
-        <td>{{.AppName}}</td>
-        <td><span class="mono">{{.ExternalRef}}</span></td>
-        <td class="num">{{if .BalanceCents}}{{usd .BalanceCents}}{{else}}<span class="hint">—</span>{{end}}</td>
-        <td>{{ts .CreatedAt}}</td>
+      <tr data-href="/admin/clients/{{.ID}}">
+        <td><a class="primary" href="/admin/clients/{{.ID}}">{{.Name}}</a><div class="secondary">{{if .Email}}{{.Email}}{{else}}No email{{end}}</div></td>
+        <td>{{template "source" .}}{{if .AppID}}<div class="secondary mono">{{.ExternalRef}}</div>{{end}}</td>
+        <td class="num">{{if .BalanceCents}}<span class="primary">{{usd .BalanceCents}}</span>{{else}}<span class="faint">—</span>{{end}}</td>
+        <td class="faint">{{day .CreatedAt}}</td>
       </tr>
     {{end}}
     </tbody>
   </table></div>
-  {{if .HasMore}}<p class="pager"><a href="/admin/clients?app={{.FilterApp}}&q={{.Query}}&after={{.NextAfter}}">Older →</a></p>{{end}}
+  {{if .HasMore}}<div class="pager"><a class="btn btn-sm" href="/admin/clients?app={{.FilterApp}}&q={{.Query}}&after={{.NextAfter}}">Older</a></div>{{end}}
   {{else}}
-  <p class="empty">No clients{{if or .FilterApp .Query}} match{{end}}.</p>
+  <div class="empty">
+    <div class="empty-icon">{{icon "users"}}</div>
+    {{if or .FilterApp .Query}}<h3>No clients match</h3><p>Try a different search or source.</p>
+    {{else}}<h3>No clients yet</h3><p>Clients are created when you bill someone new, or when an app adds them.</p>{{end}}
+  </div>
   {{end}}
 </section>
 
-<section>
-  <h2>New client</h2>
-  {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
-  {{if .Apps}}
+<dialog id="client-dialog" aria-labelledby="client-title"{{if .OpenDialog}} data-open{{end}}>
   <form method="post" action="/admin/clients">
-    <div class="field"><label for="app">App</label>
-      <select id="app" name="app" required>
-        {{range .Apps}}<option value="{{.ID}}"{{if eq .ID $.Form.AppID}} selected{{end}}>{{.Name}}</option>{{end}}
-      </select></div>
-    <div class="field"><label for="name">Name</label>
-      <input type="text" id="name" name="name" value="{{.Form.Name}}" required maxlength="200"></div>
-    <div class="field"><label for="email">Email <span class="hint">optional</span></label>
-      <input type="text" id="email" name="email" value="{{.Form.Email}}" inputmode="email"></div>
-    <div class="field"><label for="external_ref">Ref <span class="hint">optional — the app's own id for this person; generated if blank</span></label>
-      <input type="text" id="external_ref" name="external_ref" value="{{.Form.ExternalRef}}" maxlength="200"></div>
-    <button>Create client</button>
+    <div class="dialog-head"><div><h2 id="client-title">New client</h2></div>
+      <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
+    <div class="dialog-body">
+      {{if .Error}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
+      <div class="field"><label for="c-name">Name</label>
+        <input type="text" id="c-name" autocomplete="off" data-1p-ignore name="name" value="{{.Form.Name}}" required maxlength="200"></div>
+      <div class="field"><label for="c-email">Email <span class="help">optional</span></label>
+        <input type="email" id="c-email" name="email" value="{{.Form.Email}}"></div>
+      <div class="field"><label for="c-app">Belongs to</label>
+        <select id="c-app" name="app">
+          <option value="">Direct (no app)</option>
+          {{range .Apps}}<option value="{{.ID}}"{{if eq .ID $.Form.AppID}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select></div>
+      <div class="field"><label for="c-ref">App reference <span class="help">optional, only for app clients: the app's own id for this person</span></label>
+        <input type="text" id="c-ref" name="external_ref" value="{{.Form.ExternalRef}}" maxlength="200"></div>
+    </div>
+    <div class="dialog-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">Create client</button></div>
   </form>
-  {{else}}
-  <p class="empty">Create an <a href="/admin/apps">app</a> first.</p>
-  {{end}}
-</section>
+</dialog>
 {{end}}

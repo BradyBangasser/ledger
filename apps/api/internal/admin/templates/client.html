@@ -1,27 +1,43 @@
-{{define "content"}}
-<p><a href="/admin/clients">← Clients</a></p>
-<h1>{{.Client.Name}}</h1>
-<p class="sub">{{.Client.AppName}} · ref <span class="mono">{{.Client.ExternalRef}}</span> · added {{ts .Client.CreatedAt}}</p>
-
-<section>
-  <div class="row" style="justify-content: space-between; margin-bottom: 12px">
-    <h2 style="margin: 0">Invoices {{if .Client.BalanceCents}}<span class="hint">· owes {{usd .Client.BalanceCents}}</span>{{end}}</h2>
-    <a class="button" href="/admin/invoices/new?client={{.Client.ID}}">New invoice</a>
+{{define "content"}}{{$c := .Client}}
+<a class="crumbs" href="/admin/clients">{{icon "back"}}Clients</a>
+<div class="page-head">
+  <div>
+    <h1>{{$c.Name}}</h1>
+    <p class="sub">{{if $c.Email}}{{$c.Email}} · {{end}}{{template "source" $c}} · added {{day $c.CreatedAt}}</p>
   </div>
-  {{template "invoice_rows" dict "Invoices" .Invoices "Now" .Now "HideClient" true}}
-  {{if .HasMore}}<p class="hint">Showing the latest 100.</p>{{end}}
+  <div class="actions">
+    <button type="button" class="btn" data-dialog="edit-dialog">{{icon "edit"}}Edit</button>
+    <a class="btn btn-primary" href="/admin/invoices/new?client={{$c.ID}}">{{icon "plus"}}New invoice</a>
+  </div>
+</div>
+
+<div class="stats" style="margin-bottom: 20px">
+  <div class="card stat"><div class="stat-label">Owes</div><div class="stat-value">{{usd $c.BalanceCents}}</div></div>
+  <div class="card stat"><div class="stat-label">Invoices</div><div class="stat-value">{{len .Invoices}}{{if .HasMore}}+{{end}}</div></div>
+  {{if $c.AppID}}<div class="card stat"><div class="stat-label">App reference</div><div class="stat-value mono" style="font-size: 16px; margin-top: 12px">{{$c.ExternalRef}}</div></div>{{end}}
+</div>
+
+<section class="card">
+  <div class="card-head"><h2>Invoices</h2></div>
+  {{if .Invoices}}
+    {{template "invoice_table" dict "Invoices" .Invoices "Now" .Now "HideClient" true}}
+  {{else}}
+    <div class="empty"><div class="empty-icon">{{icon "invoice"}}</div><h3>No invoices yet</h3>
+      <p>Bill {{$c.Name}} for something.</p><a class="btn btn-primary" href="/admin/invoices/new?client={{$c.ID}}">{{icon "plus"}}New invoice</a></div>
+  {{end}}
 </section>
 
-<section>
-  <h2>Details</h2>
-  {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
-  <form method="post" action="/admin/clients/{{.Client.ID}}">
-    <div class="field"><label for="name">Name</label>
-      <input type="text" id="name" name="name" value="{{.Form.Name}}" required maxlength="200"></div>
-    <div class="field"><label for="email">Email <span class="hint">optional</span></label>
-      <input type="text" id="email" name="email" value="{{.Form.Email}}" inputmode="email"></div>
-    <p class="hint">If the app later sends this client with different details, the app's version wins.</p>
-    <button>Save</button>
+<dialog id="edit-dialog" aria-labelledby="edit-title"{{if .EditDialog}} data-open{{end}}>
+  <form method="post" action="/admin/clients/{{$c.ID}}">
+    <div class="dialog-head"><div><h2 id="edit-title">Edit client</h2>
+      {{if $c.AppID}}<p>If {{$c.AppName}} later sends different details for this client, the app's version wins.</p>{{end}}</div>
+      <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
+    <div class="dialog-body">
+      {{if .Error}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
+      <div class="field"><label for="e-name">Name</label><input type="text" id="e-name" autocomplete="off" data-1p-ignore name="name" value="{{.Form.Name}}" required maxlength="200"></div>
+      <div class="field"><label for="e-email">Email <span class="help">optional</span></label><input type="email" id="e-email" name="email" value="{{.Form.Email}}"></div>
+    </div>
+    <div class="dialog-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">Save</button></div>
   </form>
-</section>
+</dialog>
 {{end}}

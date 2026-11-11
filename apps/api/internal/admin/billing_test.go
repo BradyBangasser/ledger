@@ -116,13 +116,13 @@ func TestBillingPages(t *testing.T) {
 		t.Fatalf("void with payments: %d", status)
 	}
 	_, _, body = h.post(invPath+"/payments", url.Values{"method": {"cash"}, "amount": {"24.50"}})
-	if !strings.Contains(body, `badge paid`) || strings.Contains(body, "Record a payment") {
+	if !strings.Contains(body, `badge badge-paid`) || strings.Contains(body, "Record a payment") {
 		t.Fatal("invoice should be paid")
 	}
 
 	// Void a second invoice.
 	_, path, _ = h.post("/admin/invoices", url.Values{"client": {clientID}, "line_description": {"Fee"}, "line_price": {"10"}})
-	if _, _, body := h.post(path+"/void", nil); !strings.Contains(body, "Invoice voided") || !strings.Contains(body, "badge void") {
+	if _, _, body := h.post(path+"/void", nil); !strings.Contains(body, "Invoice voided") || !strings.Contains(body, "badge badge-void") {
 		t.Fatal("void failed")
 	}
 
@@ -178,15 +178,95 @@ func TestWebhookPages(t *testing.T) {
 		t.Fatal("apps list should flag failed webhooks")
 	}
 	_, _, body = h.get("/admin/webhooks/" + d.ID)
-	for _, want := range []string{"badge revoked", "HTTP 500: boom", `&#34;type&#34;: &#34;ping&#34;`, "Retry now"} {
+	for _, want := range []string{"badge badge-failed", "HTTP 500: boom", `&#34;type&#34;: &#34;ping&#34;`, "Retry now"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("delivery page missing %q", want)
 		}
 	}
-	if _, _, body := h.post("/admin/webhooks/"+d.ID+"/retry", nil); !strings.Contains(body, "Queued") || !strings.Contains(body, "badge open") {
+	if _, _, body := h.post("/admin/webhooks/"+d.ID+"/retry", nil); !strings.Contains(body, "Queued") || !strings.Contains(body, "badge badge-pending") {
 		t.Fatal("retry")
 	}
 	if _, _, body := h.get("/admin/webhooks?status=failed"); !strings.Contains(body, "No webhook deliveries match") {
 		t.Fatal("status filter")
+	}
+}
+
+func TestDirectInvoices(t *testing.T) {
+	st := store.New(testdb.New(t))
+	ctx := t.Context()
+	h := newHarness(t, st)
+
+	// With no clients at all, the form defaults to billing a new person.
+	_, _, body := h.get("/admin/invoices/new")
+	if !strings.Contains(body, `value="new" checked`) {
+		t.Fatal("new person should be preselected when there are no clients")
+	}
+
+	// Validation errors don't leave a stray client behind.
+	if status, _, body := h.post("/admin/invoices", url.Values{"bill_to": {"new"}, "name": {"Pat"}, "email": {"pat@example.com"}}); status != 422 || !strings.Contains(body, "Add at least one line") {
+		t.Fatalf("no lines: %d", status)
+	}
+	if list, _, _ := st.ListClients(ctx, store.ClientFilter{}); len(list) != 0 {
+		t.Fatal("client created despite invalid invoice")
+	}
+
+	newInvoice := func(name, email string) (string, string) {
+		t.Helper()
+		status, path, body := h.post("/admin/invoices", url.Values{
+			"bill_to": {"new"}, "name": {name}, "email": {email},
+			"line_description": {"Design work", ""}, "line_quantity": {"3", ""}, "line_price": {"150", ""},
+		})
+		if status != 200 || !strings.Contains(body, "Invoice created") {
+			t.Fatalf("create direct invoice: %d", status)
+		}
+		return path, body
+	}
+	path, body := newInvoice("Pat Lee", "pat@example.com")
+	for _, want := range []string{"$450.00", "Direct", "Email to Pat Lee", "mailto:pat@example.com?", "Hi%20Pat%2C"} {
+		if !strings.Contains(body, want) {
+			i := strings.Index(body, "mailto:")
+			t.Fatalf("invoice page missing %q (mailto: %.200s)", want, body[max(i, 0):])
+		}
+	}
+	// Billing the same email again reuses the client.
+	newInvoice("Pat L.", "PAT@example.com")
+	clients, _, _ := st.ListClients(ctx, store.ClientFilter{AppID: store.DirectApp})
+	if len(clients) != 1 || clients[0].BalanceCents != 90000 {
+		t.Fatalf("direct clients: %+v", clients)
+	}
+	// No email means a new client each time.
+	newInvoice("Walk-in", "")
+	if clients, _, _ = st.ListClients(ctx, store.ClientFilter{AppID: store.DirectApp}); len(clients) != 2 {
+		t.Fatalf("clients without email: %d", len(clients))
+	}
+
+	// Paying a direct invoice works and queues no webhooks (there's no app to notify).
+	h.post(path+"/payments", url.Values{"method": {"cash"}, "amount": {"450"}})
+	inv, _ := st.GetInvoice(ctx, "", strings.TrimPrefix(path, "/admin/invoices/"))
+	if inv.Status != store.InvoicePaid || inv.AppID != "" {
+		t.Fatalf("direct invoice after payment: %+v", inv)
+	}
+	if list, _, _ := st.ListDeliveries(ctx, store.DeliveryFilter{}); len(list) != 0 {
+		t.Fatal("direct invoices must not queue webhooks")
+	}
+
+	// Filters and overview.
+	if _, _, body := h.get("/admin/invoices?app=direct&status=open"); strings.Count(body, `">INV-`) != 2 {
+		t.Fatal("direct + open filter")
+	}
+	_, _, body = h.get("/admin/")
+	for _, want := range []string{"$900.00", "2 open invoices", "$450.00", "Recent payments"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("overview missing %q", want)
+		}
+	}
+
+	// Creating a direct client from the clients page.
+	if status, path, _ := h.post("/admin/clients", url.Values{"name": {"Robin"}, "email": {"robin@example.com"}}); status != 200 || !strings.HasPrefix(path, "/admin/clients/") {
+		t.Fatalf("create direct client: %d %s", status, path)
+	}
+	// Static assets are served with a version for cache-busting.
+	if !strings.Contains(body, "/static/admin.css?v=") {
+		t.Fatal("admin.css should be versioned")
 	}
 }

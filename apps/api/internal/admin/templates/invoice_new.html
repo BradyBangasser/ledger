@@ -1,44 +1,87 @@
 {{define "content"}}
-<p><a href="/admin/invoices">← Invoices</a></p>
-<h1>New invoice</h1>
-<p class="sub">Amounts in dollars. Use a negative price for a discount.</p>
+<a class="crumbs" href="/admin/invoices">{{icon "back"}}Invoices</a>
+<div class="page-head"><div><h1>New invoice</h1><p class="sub">Bill an existing client, or anyone by name and email.</p></div></div>
 
-<section>
-  {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
-  {{if .Groups}}
-  <form method="post" action="/admin/invoices">
-    <div class="field"><label for="client">Client</label>
-      <select id="client" name="client" required>
-        <option value="">Choose…</option>
-        {{range .Groups}}<optgroup label="{{.App}}">
-          {{range .Clients}}<option value="{{.ID}}"{{if eq .ID $.Form.ClientID}} selected{{end}}>{{.Name}}{{if .Email}} ({{.Email}}){{end}}</option>{{end}}
-        </optgroup>{{end}}
-      </select></div>
+{{if .Error}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
 
-    <fieldset class="lines">
-      <legend>Lines <span class="hint">blank rows are ignored</span></legend>
-      <div class="table-wrap"><table>
-        <thead><tr><th>Description</th><th style="width: 90px">Qty</th><th style="width: 130px">Price ($)</th></tr></thead>
-        <tbody>
-        {{range $i, $l := .Form.Lines}}
-          <tr>
-            <td><input type="text" name="line_description" value="{{$l.Description}}" aria-label="Line {{$i}} description" maxlength="500"></td>
-            <td><input type="text" name="line_quantity" value="{{$l.Quantity}}" placeholder="1" inputmode="numeric" aria-label="Line {{$i}} quantity"></td>
-            <td><input type="text" name="line_price" value="{{$l.Price}}" placeholder="0.00" inputmode="decimal" aria-label="Line {{$i}} price"></td>
-          </tr>
-        {{end}}
-        </tbody>
-      </table></div>
-    </fieldset>
+<form method="post" action="/admin/invoices" class="split">
+  <div class="stack">
+    <section class="card" data-bill-to>
+      <div class="card-head">
+        <h2>Bill to</h2>
+        <div class="segmented" role="radiogroup" aria-label="Bill to">
+          <label><input type="radio" name="bill_to" value="existing"{{if eq .Form.BillTo "existing"}} checked{{end}}{{if not .Groups}} disabled{{end}}><span>Existing client</span></label>
+          <label><input type="radio" name="bill_to" value="new"{{if eq .Form.BillTo "new"}} checked{{end}}><span>New person</span></label>
+        </div>
+      </div>
+      <div class="card-body">
+        <div data-bill="existing"{{if ne .Form.BillTo "existing"}} hidden{{end}}>
+          <div class="field">
+            <label for="client">Client</label>
+            <select id="client" name="client">
+              <option value="">Choose a client…</option>
+              {{range .Groups}}<optgroup label="{{.App}}">
+                {{range .Clients}}<option value="{{.ID}}"{{if eq .ID $.Form.ClientID}} selected{{end}}>{{.Name}}{{if .Email}} — {{.Email}}{{end}}</option>{{end}}
+              </optgroup>{{end}}
+            </select>
+            <span class="help">Invoices for an app's client are reported to that app's webhook.</span>
+          </div>
+        </div>
+        <div data-bill="new"{{if ne .Form.BillTo "new"}} hidden{{end}}>
+          <div class="grid-2" style="gap: 12px">
+            <div class="field"><label for="name">Name</label>
+              <input type="text" id="name" autocomplete="off" data-1p-ignore name="name" value="{{.Form.Name}}" maxlength="200" placeholder="Sam Smith" autocomplete="off"></div>
+            <div class="field"><label for="email">Email <span class="help">optional</span></label>
+              <input type="email" id="email" name="email" value="{{.Form.Email}}" placeholder="sam@example.com" autocomplete="off"></div>
+          </div>
+          <span class="help">If you've billed this email before, the invoice goes to the same client.</span>
+        </div>
+      </div>
+    </section>
 
-    <div class="field"><label for="memo">Memo <span class="hint">optional, shown to the client</span></label>
-      <input type="text" id="memo" name="memo" value="{{.Form.Memo}}" maxlength="2000"></div>
-    <div class="field"><label for="due_date">Due date <span class="hint">optional</span></label>
-      <input type="date" id="due_date" name="due_date" value="{{.Form.DueDate}}" style="max-width: 180px"></div>
-    <button>Create invoice</button>
-  </form>
-  {{else}}
-  <p class="empty">Add a <a href="/admin/clients">client</a> first.</p>
-  {{end}}
-</section>
+    <section class="card">
+      <div class="card-head"><h2>Items</h2></div>
+      <div class="card-body">
+        <table class="lines">
+          <thead><tr><th>Description</th><th class="col-qty">Qty</th><th class="col-price">Price</th><th class="col-amount">Amount</th><th class="col-remove"></th></tr></thead>
+          <tbody data-lines>
+          {{range .Form.Lines}}{{template "line_row" .}}{{end}}
+          </tbody>
+        </table>
+        <button type="button" class="btn btn-sm" data-add-line style="margin-top: 10px">{{icon "plus"}}Add line</button>
+        <noscript><p class="help">Without JavaScript, only one line can be added at a time.</p></noscript>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Details</h2></div>
+      <div class="card-body">
+        <div class="field" style="max-width: 220px"><label for="due_date">Due date <span class="help">optional</span></label>
+          <input type="date" id="due_date" name="due_date" value="{{.Form.DueDate}}"></div>
+        <div class="field"><label for="memo">Notes <span class="help">optional, shown on the invoice</span></label>
+          <textarea id="memo" name="memo" maxlength="2000" placeholder="Thanks for your business!">{{.Form.Memo}}</textarea></div>
+      </div>
+    </section>
+  </div>
+
+  <aside>
+    <section class="card card-body">
+      <div class="total-row"><span class="summary-label">Total</span><span class="summary-amount" data-total>$0.00</span></div>
+      <div class="actions-col"><button class="btn btn-primary btn-lg">Create invoice</button></div>
+      <p class="help" style="margin-top: 12px">You'll get a link to send. The client can view the invoice and pay by card or Venmo.</p>
+    </section>
+  </aside>
+</form>
+
+<template id="line-template">{{template "line_row" .Blank}}</template>
+{{end}}
+
+{{define "line_row"}}
+<tr>
+  <td class="col-desc"><input type="text" name="line_description" value="{{.Description}}" placeholder="Description" maxlength="500" aria-label="Description"></td>
+  <td class="col-qty"><input type="text" name="line_quantity" value="{{.Quantity}}" placeholder="1" inputmode="numeric" aria-label="Quantity"></td>
+  <td class="col-price"><div class="input-prefix"><span>$</span><input type="text" name="line_price" value="{{.Price}}" placeholder="0.00" inputmode="decimal" aria-label="Price"></div></td>
+  <td class="col-amount"></td>
+  <td class="col-remove"><button type="button" class="btn btn-ghost btn-sm" data-remove-line aria-label="Remove line">{{icon "x"}}</button></td>
+</tr>
 {{end}}

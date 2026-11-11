@@ -175,3 +175,10 @@ func (s *Store) FailedDeliveryCounts(ctx context.Context) (map[string]int, error
 	}
 	return out, rows.Err()
 }
+
+// FailedDeliveryTotal is the number of deliveries that gave up, across all apps.
+func (s *Store) FailedDeliveryTotal(ctx context.Context) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM webhook_deliveries WHERE status = 'failed'`).Scan(&n)
+	return n, err
+}

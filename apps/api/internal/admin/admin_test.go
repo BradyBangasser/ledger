@@ -76,7 +76,7 @@ func TestAdminFlow(t *testing.T) {
 	if resp, _ := post("/admin/login", url.Values{"password": {"wrong"}}); resp.StatusCode != 401 {
 		t.Fatalf("wrong password: status %d", resp.StatusCode)
 	}
-	if resp, body := post("/admin/login", url.Values{"password": {"hunter2"}}); resp.StatusCode != 200 || !strings.Contains(body, "New app") {
+	if resp, body := post("/admin/login", url.Values{"password": {"hunter2"}}); resp.StatusCode != 200 || !strings.Contains(body, "Outstanding") {
 		t.Fatalf("login: status %d", resp.StatusCode)
 	}
 
@@ -190,10 +190,10 @@ func TestAdminFlow(t *testing.T) {
 func TestSafeNext(t *testing.T) {
 	for in, want := range map[string]string{
 		"/admin/apps/x":     "/admin/apps/x",
-		"https://evil.com":  "/admin/apps",
-		"//evil.com/admin/": "/admin/apps",
-		"/admin/\\evil.com": "/admin/apps",
-		"":                  "/admin/apps",
+		"https://evil.com":  "/admin/",
+		"//evil.com/admin/": "/admin/",
+		"/admin/\\evil.com": "/admin/",
+		"":                  "/admin/",
 	} {
 		if got := safeNext(in); got != want {
 			t.Errorf("safeNext(%q) = %q, want %q", in, got, want)

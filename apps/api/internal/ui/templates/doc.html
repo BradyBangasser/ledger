@@ -1,0 +1,51 @@
+{{/*
+  invoice_doc renders an invoice as a document. Expects a dict with:
+    Invoice (store.Invoice), BusinessName, BusinessEmail (string), Overdue (bool)
+*/}}
+{{define "invoice_doc"}}{{$i := .Invoice}}
+<article class="doc">
+  <header class="doc-head">
+    <div>
+      <div class="doc-from">{{.BusinessName}}</div>
+      {{if .BusinessEmail}}<div class="doc-from-sub">{{.BusinessEmail}}</div>{{end}}
+    </div>
+    <div class="doc-title">
+      <div class="doc-word">Invoice</div>
+      <div class="doc-number">{{$i.Label}}</div>
+      {{if .Overdue}}<span class="badge badge-overdue">Overdue</span>
+      {{else if eq (print $i.Status) "paid"}}<span class="badge badge-paid">Paid</span>
+      {{else if eq (print $i.Status) "void"}}<span class="badge badge-void">Void</span>{{end}}
+    </div>
+  </header>
+
+  <dl class="doc-meta">
+    <div><dt>Billed to</dt><dd>{{$i.Client.Name}}</dd></div>
+    <div><dt>Issued</dt><dd>{{day $i.CreatedAt}}</dd></div>
+    {{if $i.DueDate}}<div><dt>Due</dt><dd{{if .Overdue}} class="overdue"{{end}}>{{day $i.DueDate}}</dd></div>{{end}}
+    {{if $i.PaidAt}}<div><dt>Paid</dt><dd>{{day $i.PaidAt}}</dd></div>{{end}}
+    {{if $i.VoidedAt}}<div><dt>Voided</dt><dd>{{day $i.VoidedAt}}</dd></div>{{end}}
+  </dl>
+
+  <table class="doc-lines">
+    <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Amount</th></tr></thead>
+    <tbody>
+    {{range $i.Lines}}
+      <tr><td>{{.Description}}</td><td class="num qty">{{.Quantity}}</td><td class="num qty">{{usd .UnitAmountCents}}</td><td class="num">{{usd .AmountCents}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+
+  <div class="doc-totals">
+    <div class="grand"><span>Total</span><span>{{usd $i.TotalCents}}</span></div>
+    {{if $i.AmountPaidCents}}<div class="muted"><span>Paid</span><span>−{{usd $i.AmountPaidCents}}</span></div>{{end}}
+    {{if eq (print $i.Status) "open"}}<div class="due"><span>Amount due</span><span>{{usd $i.AmountDueCents}}</span></div>{{end}}
+  </div>
+
+  {{if $i.Memo}}
+  <section class="doc-notes">
+    <h3>Notes</h3>
+    <p>{{$i.Memo}}</p>
+  </section>
+  {{end}}
+</article>
+{{end}}

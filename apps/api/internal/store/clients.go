@@ -10,7 +10,7 @@ import (
 
 type Client struct {
 	ID          string  `json:"id"`
-	AppID       string  `json:"-"`
+	AppID       string  `json:"-"` // empty for direct clients
 	AppName     string  `json:"-"`
 	ExternalRef string  `json:"external_ref"`
 	Name        string  `json:"name"`
@@ -57,11 +57,11 @@ func validateRef(field, ref string) error {
 }
 
 const clientSelect = `
-	SELECT c.id, c.app_id, a.name, c.external_ref, c.name, c.email,
+	SELECT c.id, coalesce(c.app_id::text, ''), coalesce(a.name, ''), c.external_ref, c.name, c.email,
 	       coalesce((SELECT sum(i.total_cents - i.amount_paid_cents) FROM invoices i
 	                 WHERE i.client_id = c.id AND i.status = 'open'), 0)::bigint,
 	       c.created_at
-	FROM clients c JOIN apps a ON a.id = c.app_id`
+	FROM clients c LEFT JOIN apps a ON a.id = c.app_id`
 
 func scanClient(row interface{ Scan(...any) error }) (Client, error) {
 	var c Client
@@ -71,6 +71,9 @@ func scanClient(row interface{ Scan(...any) error }) (Client, error) {
 
 // UpsertClient creates the app's client with this ref, or updates its name and email.
 func (s *Store) UpsertClient(ctx context.Context, appID, ref string, in ClientInput) (Client, bool, error) {
+	if !validID(appID) {
+		return Client{}, false, ErrNotFound
+	}
 	if err := validateRef("external_ref", ref); err != nil {
 		return Client{}, false, err
 	}
@@ -116,7 +119,7 @@ func (s *Store) UpdateClient(ctx context.Context, id string, in ClientInput) err
 }
 
 type ClientFilter struct {
-	AppID         string // empty = all apps (admin only)
+	AppID         string // empty = all (admin only); DirectApp = clients with no app
 	Query         string // matches name, email or external ref
 	StartingAfter string // client id from the previous page
 	Limit         int
@@ -125,7 +128,10 @@ type ClientFilter struct {
 // ListClients returns newest clients first, and whether more remain.
 func (s *Store) ListClients(ctx context.Context, f ClientFilter) ([]Client, bool, error) {
 	var w where
-	if f.AppID != "" {
+	switch {
+	case f.AppID == DirectApp:
+		w.add("c.app_id IS NULL")
+	case f.AppID != "":
 		if !validID(f.AppID) {
 			return nil, false, nil
 		}
@@ -191,7 +197,7 @@ func like(q string) string {
 
 // AllClients returns every client ordered by app then name, for admin pickers.
 func (s *Store) AllClients(ctx context.Context) ([]Client, error) {
-	rows, err := s.pool.Query(ctx, clientSelect+` ORDER BY a.name, c.name, c.created_at`)
+	rows, err := s.pool.Query(ctx, clientSelect+` ORDER BY a.name NULLS FIRST, c.name, c.created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -205,4 +211,31 @@ func (s *Store) AllClients(ctx context.Context) ([]Client, error) {
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// DirectApp is the filter value for clients and invoices that belong to no app.
+const DirectApp = "direct"
+
+// FindOrCreateDirectClient returns the direct client with this email, creating one if needed.
+// Without an email, a new client is always created.
+func (s *Store) FindOrCreateDirectClient(ctx context.Context, in ClientInput) (Client, error) {
+	if err := in.validate(); err != nil {
+		return Client{}, err
+	}
+	ref := "direct-" + randomToken(6)
+	var id string
+	var err error
+	if in.Email != nil {
+		err = s.pool.QueryRow(ctx, `
+			INSERT INTO clients (external_ref, name, email) VALUES ($1, $2, $3)
+			ON CONFLICT (lower(email)) WHERE app_id IS NULL AND email IS NOT NULL
+			DO UPDATE SET email = clients.email
+			RETURNING id`, ref, in.Name, in.Email).Scan(&id)
+	} else {
+		err = s.pool.QueryRow(ctx, `INSERT INTO clients (external_ref, name) VALUES ($1, $2) RETURNING id`, ref, in.Name).Scan(&id)
+	}
+	if err != nil {
+		return Client{}, mapErr(err)
+	}
+	return s.GetClient(ctx, "", id)
 }

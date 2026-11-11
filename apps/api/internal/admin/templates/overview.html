@@ -1,0 +1,66 @@
+{{define "content"}}
+<div class="page-head">
+  <div><h1>Overview</h1><p class="sub">Where your invoices stand right now.</p></div>
+  <div class="actions"><a class="btn btn-primary" href="/admin/invoices/new">{{icon "plus"}}New invoice</a></div>
+</div>
+
+<div class="stats">
+  <a class="card stat" href="/admin/invoices?status=open">
+    <div class="stat-label">Outstanding</div>
+    <div class="stat-value">{{usd .Stats.OutstandingCents}}</div>
+    <div class="stat-sub">{{.Stats.OpenCount}} open invoice{{if ne .Stats.OpenCount 1}}s{{end}}</div>
+  </a>
+  <a class="card stat{{if .Stats.OverdueCount}} alerting{{end}}" href="/admin/invoices?status=overdue">
+    <div class="stat-label">Overdue</div>
+    <div class="stat-value">{{usd .Stats.OverdueCents}}</div>
+    <div class="stat-sub">{{.Stats.OverdueCount}} invoice{{if ne .Stats.OverdueCount 1}}s{{end}} past due</div>
+  </a>
+  <div class="card stat">
+    <div class="stat-label">Collected · 30 days</div>
+    <div class="stat-value">{{usd .Stats.Paid30dCents}}</div>
+    <div class="stat-sub">{{.Stats.Paid30dCount}} payment{{if ne .Stats.Paid30dCount 1}}s{{end}}</div>
+  </div>
+  <a class="card stat{{if .Stats.FailedWebhooks}} alerting{{end}}" href="/admin/webhooks{{if .Stats.FailedWebhooks}}?status=failed{{end}}">
+    <div class="stat-label">Failed webhooks</div>
+    <div class="stat-value">{{.Stats.FailedWebhooks}}</div>
+    <div class="stat-sub">{{if .Stats.FailedWebhooks}}Need a retry{{else}}All delivered{{end}}</div>
+  </a>
+</div>
+
+<div class="split" style="margin-top: 20px">
+  <section class="card">
+    <div class="card-head"><h2>Recent invoices</h2><a href="/admin/invoices">View all</a></div>
+    {{if .Invoices}}
+      {{template "invoice_table" dict "Invoices" .Invoices "Now" .Now "HideClient" false}}
+    {{else}}
+      <div class="empty">
+        <div class="empty-icon">{{icon "invoice"}}</div>
+        <h3>No invoices yet</h3>
+        <p>Bill anyone by name or email, or connect an app to create invoices through the API.</p>
+        <a class="btn btn-primary" href="/admin/invoices/new">{{icon "plus"}}New invoice</a>
+      </div>
+    {{end}}
+  </section>
+  <aside>
+    <section class="card">
+      <div class="card-head"><h2>Recent payments</h2></div>
+      {{if .Payments}}
+      <ul class="timeline">
+        {{range .Payments}}
+        <li>
+          <span class="dot">{{if eq .Method "card"}}{{icon "card"}}{{else}}{{icon "cash"}}{{end}}</span>
+          <div class="what">
+            <div><a href="/admin/invoices/{{.InvoiceID}}">{{.InvoiceLabel}}</a> · {{.ClientName}}</div>
+            <div class="secondary">{{method .Method}} · {{ago .CreatedAt}}</div>
+          </div>
+          <span class="num">{{usd .AmountCents}}</span>
+        </li>
+        {{end}}
+      </ul>
+      {{else}}
+      <div class="card-body muted">Payments will show up here.</div>
+      {{end}}
+    </section>
+  </aside>
+</div>
+{{end}}

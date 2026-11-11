@@ -27,7 +27,7 @@ type Invoice struct {
 	ID              string        `json:"id"`
 	Number          int           `json:"number"`
 	Label           string        `json:"label"` // INV-1001
-	AppID           string        `json:"-"`
+	AppID           string        `json:"-"`     // empty for direct invoices
 	AppName         string        `json:"-"`
 	Client          InvoiceClient `json:"client"`
 	ExternalRef     *string       `json:"external_ref"`
@@ -96,12 +96,12 @@ type querier interface {
 }
 
 const invoiceSelect = `
-	SELECT i.id, i.number, i.app_id, a.name, c.id, c.external_ref, c.name, c.email,
+	SELECT i.id, i.number, coalesce(i.app_id::text, ''), coalesce(a.name, ''), c.id, c.external_ref, c.name, c.email,
 	       i.external_ref, i.status::text, i.currency, i.total_cents, i.amount_paid_cents,
 	       i.memo, i.due_date::text, i.pay_token, i.created_at, i.paid_at, i.voided_at
 	FROM invoices i
 	JOIN clients c ON c.id = i.client_id
-	JOIN apps a ON a.id = i.app_id`
+	LEFT JOIN apps a ON a.id = i.app_id`
 
 func (s *Store) scanInvoice(row interface{ Scan(...any) error }) (Invoice, error) {
 	var i Invoice
@@ -111,7 +111,7 @@ func (s *Store) scanInvoice(row interface{ Scan(...any) error }) (Invoice, error
 	if i.Status == InvoiceOpen {
 		i.AmountDueCents = i.TotalCents - i.AmountPaidCents
 	}
-	i.Label = fmt.Sprintf("INV-%d", i.Number)
+	i.Label = invoiceLabel(i.Number)
 	if s.PublicURL != "" {
 		i.PayURL = strings.TrimRight(s.PublicURL, "/") + "/pay/" + i.PayToken
 	}
@@ -211,9 +211,15 @@ func (in *InvoiceInput) validate() (total int64, err error) {
 }
 
 // CreateInvoice creates an open invoice. If in.ExternalRef matches an existing invoice for the app,
-// that invoice is returned instead and created is false.
+// that invoice is returned instead and created is false. An empty appID creates a direct invoice
+// (admin only), whose client must also be direct and given by ClientID.
 func (s *Store) CreateInvoice(ctx context.Context, appID string, in InvoiceInput) (inv Invoice, created bool, err error) {
-	if !validID(appID) {
+	if appID == "" {
+		if in.ClientID == "" {
+			return Invoice{}, false, invalid("client_id", "pick a client")
+		}
+		in.ExternalRef = nil
+	} else if !validID(appID) {
 		return Invoice{}, false, ErrNotFound
 	}
 	total, err := in.validate()
@@ -240,7 +246,7 @@ func (s *Store) CreateInvoice(ctx context.Context, appID string, in InvoiceInput
 	var clientID string
 	if in.ClientID != "" {
 		if validID(in.ClientID) {
-			err = tx.QueryRow(ctx, `SELECT id FROM clients WHERE id = $1 AND app_id = $2`, in.ClientID, appID).Scan(&clientID)
+			err = tx.QueryRow(ctx, `SELECT id FROM clients WHERE id = $1 AND app_id IS NOT DISTINCT FROM $2::uuid`, in.ClientID, nullable(appID)).Scan(&clientID)
 		} else {
 			err = pgx.ErrNoRows
 		}
@@ -263,7 +269,7 @@ func (s *Store) CreateInvoice(ctx context.Context, appID string, in InvoiceInput
 		VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8)
 		ON CONFLICT (app_id, external_ref) WHERE external_ref IS NOT NULL DO NOTHING
 		RETURNING id`,
-		appID, clientID, in.ExternalRef, in.Currency, total, in.Memo, in.DueDate, randomToken(24)).Scan(&id)
+		nullable(appID), clientID, in.ExternalRef, in.Currency, total, in.Memo, in.DueDate, randomToken(24)).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// A concurrent request with the same external_ref won the race.
 		_ = tx.Rollback(ctx)
@@ -348,7 +354,7 @@ func scanPayment(row interface{ Scan(...any) error }) (Payment, error) {
 }
 
 type InvoiceFilter struct {
-	AppID         string // empty = all apps (admin only)
+	AppID         string // empty = all (admin only); DirectApp = invoices with no app
 	ClientID      string
 	ClientRef     string
 	Status        string
@@ -360,12 +366,16 @@ type InvoiceFilter struct {
 // ListInvoices returns newest invoices first (without lines or payments), and whether more remain.
 func (s *Store) ListInvoices(ctx context.Context, f InvoiceFilter) ([]Invoice, bool, error) {
 	var w where
-	for _, id := range []string{f.AppID, f.ClientID} {
-		if id != "" && !validID(id) {
+	if f.ClientID != "" && !validID(f.ClientID) {
+		return nil, false, nil
+	}
+	switch {
+	case f.AppID == DirectApp:
+		w.add("i.app_id IS NULL")
+	case f.AppID != "":
+		if !validID(f.AppID) {
 			return nil, false, nil
 		}
-	}
-	if f.AppID != "" {
 		w.add("i.app_id = ?", f.AppID)
 	}
 	if f.ClientID != "" {
@@ -381,8 +391,10 @@ func (s *Store) ListInvoices(ctx context.Context, f InvoiceFilter) ([]Invoice, b
 	case "":
 	case InvoiceOpen, InvoicePaid, InvoiceVoid:
 		w.add("i.status = ?::invoice_status", f.Status)
+	case "overdue":
+		w.add("i.status = 'open' AND i.due_date < " + utcToday)
 	default:
-		return nil, false, invalid("status", "status must be open, paid or void")
+		return nil, false, invalid("status", "status must be open, overdue, paid or void")
 	}
 	if f.StartingAfter != "" {
 		if !validID(f.StartingAfter) {
@@ -413,7 +425,7 @@ func lockInvoice(ctx context.Context, tx pgx.Tx, appID, id string) (appIDOut str
 		return "", "", 0, 0, ErrNotFound
 	}
 	err = tx.QueryRow(ctx, `
-		SELECT app_id, status::text, total_cents, amount_paid_cents FROM invoices
+		SELECT coalesce(app_id::text, ''), status::text, total_cents, amount_paid_cents FROM invoices
 		WHERE id = $1 AND ($2 = '' OR app_id::text = $2) FOR UPDATE`, id, appID).
 		Scan(&appIDOut, &status, &total, &paid)
 	return appIDOut, status, total, paid, mapErr(err)
@@ -546,7 +558,11 @@ func (s *Store) RecordPayment(ctx context.Context, appID, invoiceID string, in P
 }
 
 // enqueue queues an outbound webhook for the app, if it has a webhook URL configured.
+// Direct invoices (empty appID) have no one to notify.
 func enqueue(ctx context.Context, q querier, appID, eventType string, data any) error {
+	if appID == "" {
+		return nil
+	}
 	payload, err := json.Marshal(map[string]any{"type": eventType, "created_at": time.Now().UTC(), "data": data})
 	if err != nil {
 		return err
@@ -556,3 +572,15 @@ func enqueue(ctx context.Context, q querier, appID, eventType string, data any) 
 		SELECT id, $2, $3 FROM apps WHERE id = $1 AND webhook_url IS NOT NULL`, appID, eventType, payload)
 	return err
 }
+
+// utcToday is today's date in UTC, matching Invoice.Overdue.
+const utcToday = "(now() AT TIME ZONE 'UTC')::date"
+
+func nullable(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func invoiceLabel(n int) string { return fmt.Sprintf("INV-%d", n) }

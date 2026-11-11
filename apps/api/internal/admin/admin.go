@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/bbangasser/ledger/apps/api/internal/apikey"
-	"github.com/bbangasser/ledger/apps/api/internal/money"
 	"github.com/bbangasser/ledger/apps/api/internal/store"
+	"github.com/bbangasser/ledger/apps/api/internal/ui"
 )
 
 //go:embed templates/*.html
@@ -32,63 +32,61 @@ type Config struct {
 	// SecureCookies sets the Secure flag; enable when served over HTTPS.
 	SecureCookies bool
 	BusinessName  string
+	BusinessEmail string
 	// PublicURL is used to build pay links.
 	PublicURL string
 }
 
 type Admin struct {
-	store        *store.Store
-	passwordHash [32]byte
-	enabled      bool
-	sessions     *sessions
-	pages        map[string]*template.Template
-	businessName string
-	publicURL    string
-	now          func() time.Time
-	failDelay    time.Duration
+	store         *store.Store
+	passwordHash  [32]byte
+	enabled       bool
+	sessions      *sessions
+	pages         map[string]*template.Template
+	businessName  string
+	businessEmail string
+	publicURL     string
+	now           func() time.Time
+	failDelay     time.Duration
 }
 
 func New(st *store.Store, cfg Config) (*Admin, error) {
 	a := &Admin{
-		store:        st,
-		passwordHash: sha256.Sum256([]byte(cfg.Password)),
-		enabled:      cfg.Password != "",
-		sessions:     &sessions{key: cfg.SessionKey, ttl: 12 * time.Hour, secure: cfg.SecureCookies, now: time.Now},
-		pages:        map[string]*template.Template{},
-		businessName: cfg.BusinessName,
-		publicURL:    strings.TrimRight(cfg.PublicURL, "/"),
-		now:          time.Now,
-		failDelay:    time.Second,
+		store:         st,
+		passwordHash:  sha256.Sum256([]byte(cfg.Password)),
+		enabled:       cfg.Password != "",
+		sessions:      &sessions{key: cfg.SessionKey, ttl: 12 * time.Hour, secure: cfg.SecureCookies, now: time.Now},
+		pages:         map[string]*template.Template{},
+		businessName:  cfg.BusinessName,
+		businessEmail: cfg.BusinessEmail,
+		publicURL:     strings.TrimRight(cfg.PublicURL, "/"),
+		now:           time.Now,
+		failDelay:     time.Second,
 	}
-	funcs := template.FuncMap{
-		"ts": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
-		"tsp": func(t *time.Time) string {
-			if t == nil {
-				return "—"
-			}
-			return t.UTC().Format("2006-01-02 15:04 UTC")
-		},
-		"has":     func(list []string, s string) bool { return slices.Contains(list, s) },
-		"usd":     func(c int64) string { return money.Format(c) },
-		"dollars": func(c int64) string { return money.Input(c) },
-		"list":    func(v ...string) []string { return v },
-		"deref": func(p *string) string {
-			if p == nil {
-				return ""
-			}
-			return *p
-		},
-		"dict": func(kv ...any) map[string]any {
-			m := make(map[string]any, len(kv)/2)
-			for i := 0; i+1 < len(kv); i += 2 {
-				m[kv[i].(string)] = kv[i+1]
-			}
-			return m
-		},
+	funcs := ui.Funcs()
+	funcs["ts"] = func(t time.Time) string { return t.UTC().Format("Jan 2, 2006 15:04") }
+	funcs["tsp"] = func(t *time.Time) string {
+		if t == nil {
+			return "—"
+		}
+		return t.UTC().Format("Jan 2, 2006 15:04")
 	}
-	for _, name := range []string{"login", "apps", "app", "key_created", "key_edit", "error",
+	funcs["ago"] = func(v any) string {
+		switch t := v.(type) {
+		case time.Time:
+			return ago(a.now(), &t)
+		case *time.Time:
+			return ago(a.now(), t)
+		}
+		return ""
+	}
+	funcs["has"] = func(list []string, s string) bool { return slices.Contains(list, s) }
+	for _, name := range []string{"login", "overview", "apps", "app", "key_created", "key_edit", "error",
 		"clients", "client", "invoices", "invoice_new", "invoice", "webhooks", "webhook"} {
 		t, err := template.New(name).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html")
+		if err == nil {
+			t, err = t.ParseFS(ui.Templates, "templates/*.html")
+		}
 		if err != nil {
 			return nil, fmt.Errorf("parse %s template: %w", name, err)
 		}
@@ -110,9 +108,7 @@ func (a *Admin) Register(mux *http.ServeMux) {
 	m.HandleFunc("GET /admin/login", a.loginPage)
 	m.HandleFunc("POST /admin/login", a.login)
 	m.HandleFunc("POST /admin/logout", a.logout)
-	m.Handle("GET /admin/{$}", a.authed(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/admin/apps", http.StatusSeeOther)
-	}))
+	m.Handle("GET /admin/{$}", a.authed(a.overview))
 	m.Handle("GET /admin/apps", a.authed(a.listApps))
 	m.Handle("POST /admin/apps", a.authed(a.createApp))
 	m.Handle("GET /admin/apps/{app}", a.authed(a.showApp))
@@ -154,28 +150,61 @@ func (a *Admin) authed(h http.HandlerFunc) http.Handler {
 // ---- views ----
 
 type base struct {
-	Title        string
-	BusinessName string
-	LoggedIn     bool
-	Flash        string
-	Error        string
-	Now          time.Time
-	Scopes       []apikey.Scope
+	Title          string
+	BusinessName   string
+	LoggedIn       bool
+	Path           string // for highlighting the current section
+	FailedWebhooks int    // shown as a badge in the sidebar
+	Flash          string
+	Error          string
+	Now            time.Time
+	Scopes         []apikey.Scope
 }
 
 func (a *Admin) base(r *http.Request, title string) base {
-	return base{
+	b := base{
 		Title:        title,
 		BusinessName: a.businessName,
 		LoggedIn:     a.sessions.valid(r),
+		Path:         r.URL.Path,
 		Flash:        flashes[r.URL.Query().Get("ok")],
 		Now:          a.now(),
 		Scopes:       apikey.Scopes,
 	}
+	if b.LoggedIn {
+		b.FailedWebhooks, _ = a.store.FailedDeliveryTotal(r.Context())
+	}
+	return b
+}
+
+// ago describes how long before now t was, e.g. "3 days ago".
+func ago(now time.Time, t *time.Time) string {
+	if t == nil {
+		return "Never"
+	}
+	d := now.Sub(*t)
+	switch {
+	case d < time.Minute:
+		return "Just now"
+	case d < time.Hour:
+		return plural(int(d.Minutes()), "minute") + " ago"
+	case d < 24*time.Hour:
+		return plural(int(d.Hours()), "hour") + " ago"
+	case d < 60*24*time.Hour:
+		return plural(int(d.Hours()/24), "day") + " ago"
+	}
+	return t.UTC().Format("Jan 2, 2006")
+}
+
+func plural(n int, unit string) string {
+	if n == 1 {
+		return "1 " + unit
+	}
+	return fmt.Sprintf("%d %ss", n, unit)
 }
 
 var flashes = map[string]string{
-	"app-created": "App created. Create an API key for it below.",
+	"app-created": "App created. Create an API key to connect it.",
 	"saved":       "Settings saved.",
 	"rotated":     "Webhook secret rotated. Give the app its new secret.",
 	"disabled":    "App disabled. All of its keys are rejected until you re-enable it.",
@@ -184,11 +213,12 @@ var flashes = map[string]string{
 	"key-revoked": "Key revoked.",
 
 	"client-created":   "Client created.",
-	"invoice-created":  "Invoice created. Send the client the pay link below.",
+	"invoice-created":  "Invoice created. Copy the link or email it to the client.",
 	"payment-recorded": "Payment recorded.",
 	"invoice-voided":   "Invoice voided.",
 	"webhook-retry":    "Queued. The worker will send it within a few seconds.",
 	"webhook-test":     "Test event queued. It will appear below once sent.",
+	"client-saved":     "Client updated.",
 }
 
 func (a *Admin) render(w http.ResponseWriter, status int, name string, data any) {
@@ -218,7 +248,11 @@ func (a *Admin) fail(w http.ResponseWriter, r *http.Request, err error) {
 
 func redirect(w http.ResponseWriter, r *http.Request, path, flash string) {
 	if flash != "" {
-		path += "?ok=" + flash
+		if strings.Contains(path, "?") {
+			path += "&ok=" + flash
+		} else {
+			path += "?ok=" + flash
+		}
 	}
 	http.Redirect(w, r, path, http.StatusSeeOther)
 }
@@ -263,7 +297,7 @@ func safeNext(next string) string {
 	if strings.HasPrefix(next, "/admin/") && !strings.HasPrefix(next, "//") && !strings.Contains(next, `\`) {
 		return next
 	}
-	return "/admin/apps"
+	return "/admin/"
 }
 
 // ---- apps ----
@@ -297,9 +331,10 @@ func parseAppForm(r *http.Request) (appForm, store.AppInput, error) {
 
 type appsView struct {
 	base
-	Apps   []store.AppSummary
-	Failed map[string]int // failed webhook deliveries per app
-	Form   appForm
+	Apps       []store.AppSummary
+	Failed     map[string]int // failed webhook deliveries per app
+	Form       appForm
+	OpenDialog bool
 }
 
 func (a *Admin) listApps(w http.ResponseWriter, r *http.Request) {
@@ -317,7 +352,7 @@ func (a *Admin) renderApps(w http.ResponseWriter, r *http.Request, status int, f
 		a.fail(w, r, err)
 		return
 	}
-	v := appsView{base: a.base(r, "Apps"), Apps: apps, Failed: failed, Form: form}
+	v := appsView{base: a.base(r, "Apps"), Apps: apps, Failed: failed, Form: form, OpenDialog: errMsg != ""}
 	v.Error = errMsg
 	a.render(w, status, "apps", v)
 }
@@ -342,12 +377,15 @@ func (a *Admin) createApp(w http.ResponseWriter, r *http.Request) {
 
 type appView struct {
 	base
+	Tab           string // keys | webhooks | settings
 	App           store.App
 	Keys          []store.APIKey
+	Deliveries    []store.Delivery
 	Settings      appForm
 	SettingsError string
 	KeyForm       keyForm
 	KeyError      string
+	KeyDialog     bool // reopen the new-key dialog after a validation error
 }
 
 func (a *Admin) loadAppView(r *http.Request) (appView, error) {
@@ -365,7 +403,13 @@ func (a *Admin) loadAppView(r *http.Request) (appView, error) {
 	if app.WebhookURL != nil {
 		v.Settings.WebhookURL = *app.WebhookURL
 	}
-	return v, nil
+	switch v.Tab = r.URL.Query().Get("tab"); v.Tab {
+	case "webhooks", "settings":
+	default:
+		v.Tab = "keys"
+	}
+	v.Deliveries, _, err = a.store.ListDeliveries(r.Context(), store.DeliveryFilter{AppID: id, Limit: 8})
+	return v, err
 }
 
 func (a *Admin) showApp(w http.ResponseWriter, r *http.Request) {
@@ -394,11 +438,11 @@ func (a *Admin) updateApp(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
-		v.Settings, v.SettingsError = form, err.Error()
+		v.Tab, v.Settings, v.SettingsError = "settings", form, err.Error()
 		a.render(w, http.StatusUnprocessableEntity, "app", v)
 		return
 	}
-	redirect(w, r, "/admin/apps/"+v.App.ID, "saved")
+	redirect(w, r, "/admin/apps/"+v.App.ID+"?tab=settings", "saved")
 }
 
 func (a *Admin) setDisabled(disabled bool) http.HandlerFunc {
@@ -409,7 +453,7 @@ func (a *Admin) setDisabled(disabled bool) http.HandlerFunc {
 			a.fail(w, r, err)
 			return
 		}
-		redirect(w, r, "/admin/apps/"+id, flash)
+		redirect(w, r, "/admin/apps/"+id+"?tab=settings", flash)
 	}
 }
 
@@ -419,7 +463,7 @@ func (a *Admin) rotateSecret(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	redirect(w, r, "/admin/apps/"+id, "rotated")
+	redirect(w, r, "/admin/apps/"+id+"?tab=webhooks", "rotated")
 }
 
 // ---- keys ----
@@ -503,7 +547,7 @@ func (a *Admin) createKey(w http.ResponseWriter, r *http.Request) {
 	form := parseKeyForm(r)
 	in, err := form.resolve(a.now(), nil)
 	if err != nil {
-		v.KeyForm, v.KeyError = form, err.Error()
+		v.Tab, v.KeyForm, v.KeyError, v.KeyDialog = "keys", form, err.Error(), true
 		a.render(w, http.StatusUnprocessableEntity, "app", v)
 		return
 	}

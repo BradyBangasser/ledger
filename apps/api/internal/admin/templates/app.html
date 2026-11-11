@@ -1,112 +1,134 @@
-{{define "content"}}
-<p><a href="/admin/apps">← Apps</a></p>
-<h1>{{.App.Name}}
-  {{if .App.DisabledAt}}<span class="badge disabled">disabled</span>{{else}}<span class="badge active">enabled</span>{{end}}</h1>
-<p class="sub">Created {{ts .App.CreatedAt}} · <span class="mono">{{.App.ID}}</span>
-  · <a href="/admin/invoices?app={{.App.ID}}">Invoices</a> · <a href="/admin/clients?app={{.App.ID}}">Clients</a>
-  · <a href="/admin/webhooks?app={{.App.ID}}">Webhooks</a></p>
+{{define "content"}}{{$app := .App}}
+<a class="crumbs" href="/admin/apps">{{icon "back"}}Apps</a>
+<div class="page-head">
+  <div>
+    <h1>{{$app.Name}} {{if $app.DisabledAt}}<span class="badge badge-disabled">Disabled</span>{{else}}<span class="badge badge-enabled">Enabled</span>{{end}}</h1>
+    <p class="sub"><a href="/admin/invoices?app={{$app.ID}}">Invoices</a> · <a href="/admin/clients?app={{$app.ID}}">Clients</a> · <span class="mono faint">{{$app.ID}}</span></p>
+  </div>
+</div>
 
-{{if .App.DisabledAt}}
-<div class="error">Disabled since {{tsp .App.DisabledAt}}. Every key for this app is rejected until you re-enable it.</div>
-{{end}}
+<nav class="tabs" aria-label="App sections">
+  <a href="/admin/apps/{{$app.ID}}"{{if eq .Tab "keys"}} aria-current="page"{{end}}>{{icon "key"}}API keys</a>
+  <a href="/admin/apps/{{$app.ID}}?tab=webhooks"{{if eq .Tab "webhooks"}} aria-current="page"{{end}}>{{icon "zap"}}Webhooks</a>
+  <a href="/admin/apps/{{$app.ID}}?tab=settings"{{if eq .Tab "settings"}} aria-current="page"{{end}}>Settings</a>
+</nav>
 
-<section>
-  <h2>API keys</h2>
+{{if $app.DisabledAt}}<div class="alert alert-warn">{{icon "alert"}}<span>Disabled since {{day $app.DisabledAt}}. Every API key for this app is rejected until you re-enable it in Settings.</span></div>{{end}}
+
+{{if eq .Tab "keys"}}
+<section class="card">
+  <div class="card-head"><div><h2>API keys</h2><div class="sub">Each key has its own scopes and expiry.</div></div>
+    <button type="button" class="btn btn-primary btn-sm" data-dialog="key-dialog">{{icon "plus"}}New key</button></div>
   {{if .Keys}}
-  <div class="table-wrap"><table>
-    <thead><tr><th>Name</th><th>Key</th><th>Scopes</th><th>Expires</th><th>Last used</th><th>Status</th><th></th></tr></thead>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Key</th><th>Scopes</th><th>Expires</th><th>Last used</th><th>Status</th><th></th></tr></thead>
     <tbody>
-    {{range .Keys}}{{$status := .Status $.Now}}
-      <tr{{if ne (print $status) "active"}} class="dim"{{end}}>
-        <td>{{.Name}}</td>
-        <td><span class="mono">{{.Prefix}}…</span></td>
+    {{range .Keys}}{{$status := print (.Status $.Now)}}
+      <tr{{if ne $status "active"}} class="dim"{{end}}>
+        <td><div class="primary">{{.Name}}</div><div class="secondary mono">{{.Prefix}}…</div></td>
         <td>{{range .Scopes}}<span class="chip">{{.}}</span>{{end}}</td>
-        <td>{{if .ExpiresAt}}<span{{if .ExpiringSoon $.Now}} class="warn" title="Expires within a week"{{end}}>{{tsp .ExpiresAt}}</span>{{else}}never{{end}}</td>
-        <td>{{tsp .LastUsedAt}}</td>
-        <td><span class="badge {{$status}}">{{$status}}</span></td>
-        <td>
-          {{if not .RevokedAt}}
-          <div class="row">
-            <a href="/admin/apps/{{$.App.ID}}/keys/{{.ID}}">Edit</a>
-            <form class="inline" method="post" action="/admin/apps/{{$.App.ID}}/keys/{{.ID}}/revoke"
-                  onsubmit="return confirm('Revoke “{{.Name}}”? Apps using it will be rejected immediately. This can’t be undone.')">
-              <button class="link" style="color: var(--danger)">Revoke</button>
+        <td>{{if .ExpiresAt}}<span{{if .ExpiringSoon $.Now}} class="badge badge-amber plain" title="Expires within a week"{{end}}>{{day .ExpiresAt}}</span>{{else}}<span class="faint">Never</span>{{end}}</td>
+        <td class="faint">{{ago .LastUsedAt}}</td>
+        <td><span class="badge badge-{{$status}}">{{if eq $status "active"}}Active{{else if eq $status "expired"}}Expired{{else}}Revoked{{end}}</span></td>
+        <td>{{if not .RevokedAt}}
+          <div class="row-actions">
+            <a class="btn btn-ghost btn-sm" href="/admin/apps/{{$app.ID}}/keys/{{.ID}}">Edit</a>
+            <form method="post" action="/admin/apps/{{$app.ID}}/keys/{{.ID}}/revoke"
+                  data-confirm="Revoke “{{.Name}}”?" data-confirm-body="Requests using this key are rejected immediately. This can't be undone." data-confirm-ok="Revoke key" data-confirm-danger>
+              <button class="btn btn-ghost btn-sm btn-danger">Revoke</button>
             </form>
-          </div>
-          {{end}}
-        </td>
+          </div>{{end}}</td>
       </tr>
     {{end}}
     </tbody>
   </table></div>
   {{else}}
-  <p class="empty">No keys yet.</p>
+  <div class="empty"><div class="empty-icon">{{icon "key"}}</div><h3>No API keys</h3>
+    <p>Create a key so {{$app.Name}} can call the API.</p>
+    <button type="button" class="btn btn-primary" data-dialog="key-dialog">{{icon "plus"}}New key</button></div>
   {{end}}
 </section>
 
-<section>
-  <h2>New API key</h2>
-  {{if .KeyError}}<div class="error" role="alert">{{.KeyError}}</div>{{end}}
-  <form method="post" action="/admin/apps/{{.App.ID}}/keys">
-    <div class="field">
-      <label for="key-name">Name</label>
-      <input type="text" id="key-name" name="name" value="{{.KeyForm.Name}}" placeholder="production" required maxlength="100">
+<dialog id="key-dialog" aria-labelledby="key-title"{{if .KeyDialog}} data-open{{end}}>
+  <form method="post" action="/admin/apps/{{$app.ID}}/keys">
+    <div class="dialog-head"><div><h2 id="key-title">New API key</h2><p>The key is shown once, right after you create it.</p></div>
+      <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
+    <div class="dialog-body">
+      {{if .KeyError}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.KeyError}}</span></div>{{end}}
+      <div class="field"><label for="key-name">Name</label>
+        <input type="text" id="key-name" autocomplete="off" data-1p-ignore name="name" value="{{.KeyForm.Name}}" placeholder="production" required maxlength="100"></div>
+      {{template "scopes" dict "All" .Scopes "Selected" .KeyForm.Scopes}}
+      {{template "expiry" dict "Form" .KeyForm "Edit" false "ID" "new"}}
     </div>
-    {{template "scopes" (dict "All" .Scopes "Selected" .KeyForm.Scopes)}}
-    {{template "expiry" (dict "Form" .KeyForm "Edit" false)}}
-    <button>Create key</button>
+    <div class="dialog-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">Create key</button></div>
   </form>
-</section>
+</dialog>
+{{end}}
 
-<div class="grid2">
-  <section>
-    <h2>Settings</h2>
-    {{if .SettingsError}}<div class="error" role="alert">{{.SettingsError}}</div>{{end}}
-    <form method="post" action="/admin/apps/{{.App.ID}}">
-      <div class="field">
-        <label for="name">Name</label>
-        <input type="text" id="name" name="name" value="{{.Settings.Name}}" required maxlength="100">
-      </div>
-      <div class="field">
-        <label for="webhook_url">Webhook URL <span class="hint">optional</span></label>
-        <input type="url" id="webhook_url" name="webhook_url" value="{{.Settings.WebhookURL}}" placeholder="https://example.com/ledger/webhook">
-      </div>
-      <button>Save</button>
-    </form>
+{{if eq .Tab "webhooks"}}
+{{if .Error}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
+<div class="grid-2">
+  <section class="card">
+    <div class="card-head"><h2>Endpoint</h2>{{if $app.WebhookURL}}
+      <form method="post" action="/admin/apps/{{$app.ID}}/webhook-test"><button class="btn btn-sm">{{icon "send"}}Send test event</button></form>{{end}}</div>
+    <div class="card-body">
+      {{if $app.WebhookURL}}<div class="secret-box reveal"><code>{{$app.WebhookURL}}</code></div>
+      {{else}}<p class="muted">No webhook URL yet. <a href="/admin/apps/{{$app.ID}}?tab=settings">Add one in Settings</a> to get events like <code class="inline">invoice.paid</code>.</p>{{end}}
+    </div>
   </section>
-
-  <section>
-    <h2>Webhook signing secret</h2>
-    <p class="hint">The app uses this to verify that webhooks really came from ledger.</p>
-    <details>
-      <summary>Show secret</summary>
-      <code class="secret">{{.App.WebhookSecret}}</code>
-    </details>
-    <p class="hint">Each request carries <code>Ledger-Signature: t=&lt;unix&gt;,v1=&lt;hex&gt;</code>, where v1 is
-      HMAC-SHA256 of <code>&lt;t&gt;.&lt;raw body&gt;</code> keyed by this secret.</p>
-    {{if .App.WebhookURL}}
-    <form method="post" action="/admin/apps/{{.App.ID}}/webhook-test" style="margin-top: 14px">
-      <button class="secondary">Send test event</button>
-    </form>
-    {{end}}
-    <form method="post" action="/admin/apps/{{.App.ID}}/webhook-secret" style="margin-top: 14px"
-          onsubmit="return confirm('Rotate the webhook secret? The app will reject webhooks until it has the new one.')">
-      <button class="secondary">Rotate secret</button>
-    </form>
+  <section class="card">
+    <div class="card-head"><h2>Signing secret</h2>
+      <form method="post" action="/admin/apps/{{$app.ID}}/webhook-secret"
+            data-confirm="Rotate the signing secret?" data-confirm-body="Webhooks are signed with the new secret right away. {{$app.Name}} will reject them until it has the new one." data-confirm-ok="Rotate secret">
+        <button class="btn btn-sm">{{icon "retry"}}Rotate</button></form></div>
+    <div class="card-body">
+      <div class="secret-box" data-hidden>
+        <code>{{$app.WebhookSecret}}</code>
+        <button type="button" class="btn btn-ghost btn-sm" data-reveal><span>Reveal</span></button>
+        <button type="button" class="btn btn-ghost btn-sm" data-copy="{{$app.WebhookSecret}}">{{icon "copy"}}<span class="sr-only">Copy</span></button>
+      </div>
+      <p class="help" style="margin-top: 10px">Each request has <code class="inline">Ledger-Signature: t=…,v1=…</code>, where v1 is HMAC-SHA256 of <code class="inline">t.body</code> keyed by this secret.</p>
+    </div>
   </section>
 </div>
 
-<section>
-  <h2>{{if .App.DisabledAt}}Re-enable app{{else}}Disable app{{end}}</h2>
-  {{if .App.DisabledAt}}
-  <p class="hint">Keys that aren't revoked or expired start working again.</p>
-  <form method="post" action="/admin/apps/{{.App.ID}}/enable"><button class="secondary">Enable app</button></form>
-  {{else}}
-  <p class="hint">Rejects every key for this app at once, without revoking them. You can re-enable it later.</p>
-  <form method="post" action="/admin/apps/{{.App.ID}}/disable"
-        onsubmit="return confirm('Disable {{.App.Name}}? All of its API requests will be rejected.')">
-    <button class="danger">Disable app</button>
-  </form>
-  {{end}}
+<section class="card">
+  <div class="card-head"><h2>Recent deliveries</h2><a href="/admin/webhooks?app={{$app.ID}}">View all</a></div>
+  {{if .Deliveries}}{{template "delivery_table" dict "Deliveries" .Deliveries "HideApp" true}}
+  {{else}}<div class="card-body muted">Nothing sent yet.</div>{{end}}
 </section>
+{{end}}
+
+{{if eq .Tab "settings"}}
+<div class="stack" style="max-width: 640px">
+  <section class="card">
+    <form method="post" action="/admin/apps/{{$app.ID}}">
+      <div class="card-head"><h2>General</h2></div>
+      <div class="card-body">
+        {{if .SettingsError}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.SettingsError}}</span></div>{{end}}
+        <div class="field"><label for="name">Name</label>
+          <input type="text" id="name" autocomplete="off" data-1p-ignore name="name" value="{{.Settings.Name}}" required maxlength="100"></div>
+        <div class="field"><label for="webhook_url">Webhook URL <span class="help">optional</span></label>
+          <input type="url" id="webhook_url" name="webhook_url" value="{{.Settings.WebhookURL}}" placeholder="https://example.com/ledger/webhook"></div>
+      </div>
+      <div class="card-foot"><button class="btn btn-primary">Save changes</button></div>
+    </form>
+  </section>
+
+  <section class="card danger">
+    <div class="card-head"><h2>{{if $app.DisabledAt}}Re-enable app{{else}}Disable app{{end}}</h2></div>
+    <div class="card-body row between">
+      {{if $app.DisabledAt}}
+      <p class="muted" style="flex: 1; min-width: 220px">Keys that aren't revoked or expired start working again.</p>
+      <form method="post" action="/admin/apps/{{$app.ID}}/enable"><button class="btn">Enable app</button></form>
+      {{else}}
+      <p class="muted" style="flex: 1; min-width: 220px">Reject every API key for this app at once, without revoking them. You can re-enable it later.</p>
+      <form method="post" action="/admin/apps/{{$app.ID}}/disable"
+            data-confirm="Disable {{$app.Name}}?" data-confirm-body="All of its API requests will be rejected until you re-enable it." data-confirm-ok="Disable app" data-confirm-danger>
+        <button class="btn btn-danger">Disable app</button></form>
+      {{end}}
+    </div>
+  </section>
+</div>
+{{end}}
 {{end}}

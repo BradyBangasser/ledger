@@ -1,40 +1,30 @@
 {{define "content"}}
-<h1>Webhooks</h1>
-<p class="sub">Events sent to apps' webhook URLs. Failed sends are retried with backoff for about 2.5 days.</p>
+<div class="page-head">
+  <div><h1>Webhooks</h1><p class="sub">Events sent to your apps. Failed sends are retried with backoff for about 2.5 days.</p></div>
+</div>
 
-<section>
-  <form class="filters" method="get" action="/admin/webhooks">
-    <div><label for="f-app">App</label>
-      <select id="f-app" name="app"><option value="">All apps</option>
+<section class="card">
+  <div class="toolbar">
+    <form method="get" action="/admin/webhooks">
+      <select name="status" aria-label="Status" data-autosubmit>
+        <option value="">Any status</option>
+        {{range $s := list "pending" "delivered" "failed"}}<option value="{{$s}}"{{if eq $s $.FilterStatus}} selected{{end}}>{{if eq $s "pending"}}Pending{{else if eq $s "delivered"}}Delivered{{else}}Failed{{end}}</option>{{end}}
+      </select>
+      <select name="app" aria-label="App" data-autosubmit>
+        <option value="">All apps</option>
         {{range .Apps}}<option value="{{.ID}}"{{if eq .ID $.FilterApp}} selected{{end}}>{{.Name}}</option>{{end}}
-      </select></div>
-    <div><label for="f-status">Status</label>
-      <select id="f-status" name="status">
-        <option value="">Any</option>
-        {{range $s := list "pending" "delivered" "failed"}}<option value="{{$s}}"{{if eq $s $.FilterStatus}} selected{{end}}>{{$s}}</option>{{end}}
-      </select></div>
-    <button class="secondary">Filter</button>
-  </form>
-  {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
+      </select>
+      <noscript><button class="btn btn-sm">Filter</button></noscript>
+    </form>
+  </div>
+  {{if .Error}}<div class="card-body"><div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div></div>{{end}}
   {{if .Deliveries}}
-  <div class="table-wrap"><table>
-    <thead><tr><th>Event</th><th>App</th><th>Status</th><th class="num">Attempts</th><th>Last error</th><th>Created</th></tr></thead>
-    <tbody>
-    {{range .Deliveries}}
-      <tr>
-        <td><a href="/admin/webhooks/{{.ID}}">{{.Type}}</a></td>
-        <td>{{.AppName}}</td>
-        <td>{{template "delivery_status" .}}</td>
-        <td class="num">{{.Attempts}}</td>
-        <td>{{if .LastError}}<span class="hint">{{.LastError}}</span>{{end}}</td>
-        <td>{{ts .CreatedAt}}</td>
-      </tr>
-    {{end}}
-    </tbody>
-  </table></div>
-  {{if .HasMore}}<p class="pager"><a href="/admin/webhooks?app={{.FilterApp}}&status={{.FilterStatus}}&after={{.NextAfter}}">Older →</a></p>{{end}}
+    {{template "delivery_table" dict "Deliveries" .Deliveries "HideApp" false}}
+    {{if .HasMore}}<div class="pager"><a class="btn btn-sm" href="/admin/webhooks?app={{.FilterApp}}&status={{.FilterStatus}}&after={{.NextAfter}}">Older</a></div>{{end}}
   {{else}}
-  <p class="empty">No webhook deliveries{{if or .FilterApp .FilterStatus}} match{{end}}.</p>
+    <div class="empty"><div class="empty-icon">{{icon "zap"}}</div>
+      <h3>No webhook deliveries{{if or .FilterApp .FilterStatus}} match{{end}}</h3>
+      <p>Events appear here when an app with a webhook URL has invoice activity.</p></div>
   {{end}}
 </section>
 {{end}}

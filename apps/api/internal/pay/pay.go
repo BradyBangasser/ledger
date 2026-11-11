@@ -18,14 +18,16 @@ import (
 	"github.com/bbangasser/ledger/apps/api/internal/money"
 	"github.com/bbangasser/ledger/apps/api/internal/store"
 	"github.com/bbangasser/ledger/apps/api/internal/stripe"
+	"github.com/bbangasser/ledger/apps/api/internal/ui"
 )
 
 //go:embed templates/*.html
 var templateFS embed.FS
 
 type Config struct {
-	BusinessName string
-	PublicURL    string
+	BusinessName  string
+	BusinessEmail string
+	PublicURL     string
 	// Stripe is nil when card payments are off.
 	Stripe              *stripe.Client
 	StripeWebhookSecret string
@@ -43,15 +45,10 @@ type Pay struct {
 func New(st *store.Store, cfg Config) (*Pay, error) {
 	cfg.PublicURL = strings.TrimRight(cfg.PublicURL, "/")
 	cfg.VenmoHandle = strings.TrimPrefix(strings.TrimSpace(cfg.VenmoHandle), "@")
-	page, err := template.New("pay").Funcs(template.FuncMap{
-		"usd": func(c int64) string { return money.Format(c) },
-		"day": func(t *time.Time) string {
-			if t == nil {
-				return ""
-			}
-			return t.UTC().Format("January 2, 2006")
-		},
-	}).ParseFS(templateFS, "templates/pay.html")
+	page, err := template.New("pay").Funcs(ui.Funcs()).ParseFS(templateFS, "templates/pay.html")
+	if err == nil {
+		page, err = page.ParseFS(ui.Templates, "templates/*.html")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -77,14 +74,15 @@ func headers(h http.Handler) http.Handler {
 }
 
 type view struct {
-	BusinessName string
-	Invoice      store.Invoice
-	Overdue      bool
-	CardEnabled  bool
-	VenmoURL     string
-	Checkout     string // "success" or "cancel" after returning from Stripe
-	PollNext     int    // >0: reload with ?n=PollNext to wait for the Stripe webhook
-	Error        string
+	BusinessName  string
+	BusinessEmail string
+	Invoice       store.Invoice
+	Overdue       bool
+	CardEnabled   bool
+	VenmoURL      string
+	Checkout      string // "success" or "cancel" after returning from Stripe
+	PollNext      int    // >0: reload with ?n=PollNext to wait for the Stripe webhook
+	Error         string
 }
 
 func (p *Pay) show(w http.ResponseWriter, r *http.Request) {
@@ -105,11 +103,12 @@ const maxPolls = 10
 
 func (p *Pay) render(w http.ResponseWriter, r *http.Request, status int, inv store.Invoice, errMsg string) {
 	v := view{
-		BusinessName: p.cfg.BusinessName,
-		Invoice:      inv,
-		Overdue:      inv.Overdue(p.now()),
-		CardEnabled:  p.cfg.Stripe != nil,
-		Error:        errMsg,
+		BusinessName:  p.cfg.BusinessName,
+		BusinessEmail: p.cfg.BusinessEmail,
+		Invoice:       inv,
+		Overdue:       inv.Overdue(p.now()),
+		CardEnabled:   p.cfg.Stripe != nil,
+		Error:         errMsg,
 	}
 	if c := r.URL.Query().Get("checkout"); c == "success" || c == "cancel" {
 		v.Checkout = c

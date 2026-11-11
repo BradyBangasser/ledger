@@ -1,23 +1,27 @@
 {{define "content"}}{{$d := .Delivery}}
-<p><a href="/admin/webhooks?app={{$d.AppID}}">← Webhooks</a></p>
-<h1>{{$d.Type}} {{template "delivery_status" $d}}</h1>
-<p class="sub">{{$d.AppName}} · <span class="mono">{{$d.ID}}</span> · created {{ts $d.CreatedAt}}</p>
+<a class="crumbs" href="/admin/webhooks?app={{$d.AppID}}">{{icon "back"}}Webhooks</a>
+<div class="page-head">
+  <div><h1><span class="mono" style="font-size: 20px">{{$d.Type}}</span> {{template "delivery_status" $d}}</h1>
+    <p class="sub">{{$d.AppName}} · created {{ts $d.CreatedAt}} · <span class="mono faint">{{$d.ID}}</span></p></div>
+  <div class="actions"><form method="post" action="/admin/webhooks/{{$d.ID}}/retry">
+    <button class="btn">{{icon "retry"}}{{if eq (print $d.Status) "delivered"}}Send again{{else}}Retry now{{end}}</button></form></div>
+</div>
 
-<section>
-  <table>
-    <tr><th>Sent to</th><td>{{if $d.WebhookURL}}<span class="mono">{{$d.WebhookURL}}</span>{{else}}<span class="warn">App has no webhook URL</span>{{end}}</td></tr>
-    <tr><th>Attempts</th><td>{{$d.Attempts}}</td></tr>
-    {{if eq (print $d.Status) "pending"}}<tr><th>Next attempt</th><td>{{ts $d.NextAttemptAt}}</td></tr>{{end}}
-    {{if $d.DeliveredAt}}<tr><th>Delivered</th><td>{{tsp $d.DeliveredAt}}</td></tr>{{end}}
-    {{if $d.LastError}}<tr><th>Last error</th><td><span class="mono">{{$d.LastError}}</span></td></tr>{{end}}
-  </table>
-  <form method="post" action="/admin/webhooks/{{$d.ID}}/retry" style="margin-top: 14px">
-    <button class="secondary">{{if eq (print $d.Status) "delivered"}}Send again{{else}}Retry now{{end}}</button>
-  </form>
-</section>
-
-<section>
-  <h2>Body</h2>
-  <pre class="mono" style="overflow-x: auto; margin: 0; background: var(--code); padding: 12px; border-radius: 6px">{{.Body}}</pre>
-</section>
+<div class="split">
+  <section class="card">
+    <div class="card-head"><h2>Body</h2><button type="button" class="btn btn-ghost btn-sm" data-copy="{{.Body}}">{{icon "copy"}}<span>Copy</span></button></div>
+    <pre class="code">{{.Body}}</pre>
+  </section>
+  <aside>
+    <section class="card card-body">
+      <dl class="dl">
+        <dt>Sent to</dt><dd>{{if $d.WebhookURL}}<span class="mono">{{$d.WebhookURL}}</span>{{else}}<span class="badge badge-amber plain">No webhook URL</span>{{end}}</dd>
+        <dt>Attempts</dt><dd>{{$d.Attempts}}</dd>
+        {{if eq (print $d.Status) "pending"}}<dt>Next try</dt><dd>{{ts $d.NextAttemptAt}}</dd>{{end}}
+        {{if $d.DeliveredAt}}<dt>Delivered</dt><dd>{{tsp $d.DeliveredAt}}</dd>{{end}}
+      </dl>
+    </section>
+    {{if $d.LastError}}<div class="alert alert-error">{{icon "alert"}}<span><strong>Last error</strong><br><span class="mono">{{$d.LastError}}</span></span></div>{{end}}
+  </aside>
+</div>
 {{end}}

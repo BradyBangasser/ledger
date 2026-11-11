@@ -10,10 +10,11 @@ import (
 )
 
 type Config struct {
-	DatabaseURL  string
-	Port         int
-	PublicURL    string // base URL for pay links and Stripe redirects
-	BusinessName string // shown on invoices and the pay page
+	DatabaseURL   string
+	Port          int
+	PublicURL     string // base URL for pay links and Stripe redirects
+	BusinessName  string // shown on invoices and the pay page
+	BusinessEmail string // optional contact address shown on invoices
 
 	// Optional: a blank value hides that payment option.
 	StripeSecretKey     string
@@ -31,6 +32,7 @@ func Load() (Config, error) {
 		DatabaseURL:         get("DATABASE_URL", "postgres://ledger:ledger@localhost:5433/ledger"),
 		PublicURL:           get("PUBLIC_URL", "http://localhost:8787"),
 		BusinessName:        get("BUSINESS_NAME", "Ledger"),
+		BusinessEmail:       os.Getenv("BUSINESS_EMAIL"),
 		StripeSecretKey:     os.Getenv("STRIPE_SECRET_KEY"),
 		StripeWebhookSecret: os.Getenv("STRIPE_WEBHOOK_SECRET"),
 		VenmoHandle:         os.Getenv("VENMO_HANDLE"),

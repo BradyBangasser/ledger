@@ -17,6 +17,7 @@ import (
 	"github.com/bbangasser/ledger/apps/api/internal/pay"
 	"github.com/bbangasser/ledger/apps/api/internal/store"
 	"github.com/bbangasser/ledger/apps/api/internal/stripe"
+	"github.com/bbangasser/ledger/apps/api/internal/ui"
 )
 
 func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
@@ -35,6 +36,7 @@ func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 	})
 
 	api.New(st, st).Register(mux)
+	mux.Handle("GET /static/", ui.Handler())
 
 	sessionKey := []byte(cfg.SessionSecret)
 	if len(sessionKey) == 0 {
@@ -52,6 +54,7 @@ func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 		SessionKey:    sessionKey,
 		SecureCookies: cfg.HTTPS(),
 		BusinessName:  cfg.BusinessName,
+		BusinessEmail: cfg.BusinessEmail,
 		PublicURL:     cfg.PublicURL,
 	})
 	if err != nil {
@@ -61,6 +64,7 @@ func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 
 	payCfg := pay.Config{
 		BusinessName:        cfg.BusinessName,
+		BusinessEmail:       cfg.BusinessEmail,
 		PublicURL:           cfg.PublicURL,
 		StripeWebhookSecret: cfg.StripeWebhookSecret,
 		VenmoHandle:         cfg.VenmoHandle,

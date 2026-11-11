@@ -89,7 +89,7 @@ func (a *Admin) sendTestWebhook(w http.ResponseWriter, r *http.Request) {
 			a.fail(w, r, err)
 			return
 		}
-		v.SettingsError = msg
+		v.Tab, v.Error = "webhooks", msg
 		a.render(w, http.StatusConflict, "app", v)
 		return
 	}

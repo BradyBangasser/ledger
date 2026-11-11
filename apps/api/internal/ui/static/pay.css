@@ -1,0 +1,35 @@
+/* Public invoice page. Builds on base.css. */
+
+.pay { max-width: 780px; margin: 0 auto; padding: 28px 16px 72px; }
+.pay-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
+.pay-top .from { font-weight: 600; color: var(--text-2); }
+
+.pay-panel {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: center;
+  padding: 22px 24px; margin-bottom: 16px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-sm);
+}
+.pay-panel .label { color: var(--text-2); font-size: 13px; font-weight: 500; }
+.pay-panel .amount { font-size: 34px; font-weight: 700; letter-spacing: -.025em; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.pay-panel .when { color: var(--text-2); font-size: 13.5px; margin-top: 2px; }
+.pay-panel .when.overdue { color: var(--red); font-weight: 550; }
+.pay-actions { display: grid; gap: 8px; min-width: 230px; }
+.pay-actions form { margin: 0; }
+.btn-venmo { background: #008cff; border-color: #008cff; color: #fff; }
+.btn-venmo:hover { background: #0074d4; border-color: #0074d4; }
+.pay-hint { color: var(--text-3); font-size: 12.5px; text-align: center; }
+.pay-state { display: flex; align-items: center; gap: 14px; }
+.pay-state .mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; flex: none; }
+.pay-state .mark .icon { width: 20px; height: 20px; }
+.pay-state.paid .mark { background: var(--green-soft); color: var(--green); }
+.pay-state.void .mark { background: var(--gray-soft); color: var(--text-2); }
+.pay-state h2 { font-size: 17px; font-weight: 650; }
+.pay-state p { color: var(--text-2); }
+.pay-foot { text-align: center; color: var(--text-3); font-size: 13px; margin-top: 24px; }
+
+@media (max-width: 640px) {
+  .pay-panel { grid-template-columns: 1fr; padding: 20px; }
+  .pay-actions { min-width: 0; }
+  .pay-top .btn span { display: none; }
+}
+@media print { .pay { padding: 0; max-width: none; } }

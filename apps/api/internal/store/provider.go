@@ -65,7 +65,7 @@ func (s *Store) recordProviderPayment(ctx context.Context, tx pgx.Tx, pay Provid
 	}
 	var owner string
 	var status InvoiceStatus
-	err := tx.QueryRow(ctx, `SELECT app_id, status::text FROM invoices WHERE id = $1 FOR UPDATE`, pay.InvoiceID).Scan(&owner, &status)
+	err := tx.QueryRow(ctx, `SELECT coalesce(app_id::text, ''), status::text FROM invoices WHERE id = $1 FOR UPDATE`, pay.InvoiceID).Scan(&owner, &status)
 	if err = mapErr(err); err == ErrNotFound {
 		slog.Warn("provider payment for unknown invoice", "provider", pay.Provider, "ref", pay.ProviderRef, "invoice", pay.InvoiceID)
 		return nil

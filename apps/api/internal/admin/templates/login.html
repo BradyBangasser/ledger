@@ -1,15 +1,16 @@
 {{define "content"}}
-<section style="max-width: 420px; margin: 40px auto;">
-  <h1>Sign in</h1>
-  <p class="sub">Enter the admin password (<code>ADMIN_PASSWORD</code>).</p>
-  {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
-  <form method="post" action="/admin/login">
-    <input type="hidden" name="next" value="{{.Next}}">
-    <div class="field">
-      <label for="password">Password</label>
-      <input type="password" id="password" name="password" autocomplete="current-password" autofocus required>
-    </div>
-    <button>Sign in</button>
-  </form>
-</section>
+<main class="login">
+  <section class="card">
+    <div class="brand"><span class="brand-mark">L</span><span>Ledger</span></div>
+    <h1>Sign in</h1>
+    <p class="sub">Admin for {{.BusinessName}}.</p>
+    {{if .Error}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
+    <form method="post" action="/admin/login">
+      <input type="hidden" name="next" value="{{.Next}}">
+      <div class="field"><label for="password">Password</label>
+        <input type="password" id="password" name="password" autocomplete="current-password" autofocus required></div>
+      <button class="btn btn-primary btn-block btn-lg">Sign in</button>
+    </form>
+  </section>
+</main>
 {{end}}

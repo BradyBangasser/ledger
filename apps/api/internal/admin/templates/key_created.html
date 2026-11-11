@@ -1,22 +1,20 @@
 {{define "content"}}
-<p><a href="/admin/apps/{{.App.ID}}">← {{.App.Name}}</a></p>
-<h1>Key created</h1>
-<p class="sub">Copy it now. Ledger only stores a hash, so <strong>this is the only time it will be shown</strong>.</p>
-<section>
-  <h2>{{.Key.Name}}</h2>
-  <code class="secret" id="key">{{.Plaintext}}</code>
-  <p class="row" style="margin-top: 12px">
-    <button type="button" id="copy">Copy key</button>
-    <a class="button secondary" href="/admin/apps/{{.App.ID}}">Done</a>
-  </p>
-  <p>Scopes: {{range .Key.Scopes}}<span class="chip">{{.}}</span>{{end}}</p>
-  <p>Expires: {{if .Key.ExpiresAt}}{{tsp .Key.ExpiresAt}}{{else}}never{{end}}</p>
-  <p class="hint">Send it as <code>Authorization: Bearer &lt;key&gt;</code>. Check it with <code>GET /v1/me</code>.</p>
-</section>
-<script>
-document.getElementById('copy').addEventListener('click', async (e) => {
-  await navigator.clipboard.writeText(document.getElementById('key').textContent);
-  e.target.textContent = 'Copied';
-});
-</script>
+<a class="crumbs" href="/admin/apps/{{.App.ID}}">{{icon "back"}}{{.App.Name}}</a>
+<div style="max-width: 620px">
+  <div class="page-head"><div><h1>Your new API key</h1><p class="sub">Copy it now. Ledger only stores a hash, so <strong>it won't be shown again</strong>.</p></div></div>
+  <section class="card">
+    <div class="card-body">
+      <div class="field"><span class="label">{{.Key.Name}}</span>
+        <div class="secret-box reveal"><code id="key">{{.Plaintext}}</code>
+          <button type="button" class="btn btn-sm btn-primary" data-copy="{{.Plaintext}}">{{icon "copy"}}<span>Copy</span></button></div>
+      </div>
+      <dl class="dl" style="margin-top: 18px">
+        <dt>Scopes</dt><dd>{{range .Key.Scopes}}<span class="chip">{{.}}</span>{{end}}</dd>
+        <dt>Expires</dt><dd>{{if .Key.ExpiresAt}}{{tsp .Key.ExpiresAt}} UTC{{else}}Never{{end}}</dd>
+        <dt>Use it</dt><dd><code class="inline">Authorization: Bearer &lt;key&gt;</code> · check with <code class="inline">GET /v1/me</code></dd>
+      </dl>
+    </div>
+    <div class="card-foot"><a class="btn btn-primary" href="/admin/apps/{{.App.ID}}">Done</a></div>
+  </section>
+</div>
 {{end}}
