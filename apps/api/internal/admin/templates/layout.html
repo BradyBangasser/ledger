@@ -21,6 +21,9 @@
       <a href="/admin/apps"{{if hasPrefix .Path "/admin/apps"}} aria-current="page"{{end}}>{{icon "apps"}}<span>Apps</span></a>
       <a href="/admin/webhooks"{{if hasPrefix .Path "/admin/webhooks"}} aria-current="page"{{end}}>{{icon "zap"}}<span>Webhooks</span>{{if .FailedWebhooks}}<span class="count" title="Failed deliveries">{{.FailedWebhooks}}</span>{{end}}</a>
     </nav>
+    <nav class="nav nav-bottom" aria-label="Settings">
+      <a href="/admin/settings"{{if hasPrefix .Path "/admin/settings"}} aria-current="page"{{end}}>{{icon "settings"}}<span>Settings</span></a>
+    </nav>
     <div class="sidebar-foot">
       <span class="who">{{.BusinessName}}</span>
       <form method="post" action="/admin/logout"><button class="btn btn-ghost btn-sm" title="Sign out">{{icon "logout"}}<span class="sr-only">Sign out</span></button></form>

@@ -1,9 +1,12 @@
 {{define "content"}}{{$c := .Client}}
 <a class="crumbs" href="/admin/clients">{{icon "back"}}Clients</a>
 <div class="page-head">
-  <div>
-    <h1>{{$c.Name}}</h1>
-    <p class="sub">{{if $c.Email}}{{$c.Email}} · {{end}}{{template "source" $c}} · added {{day $c.CreatedAt}}</p>
+  <div class="row" style="gap: 14px; align-items: center">
+    <span class="avatar{{if $c.IsBusiness}} avatar-business{{end}}">{{if $c.IsBusiness}}{{icon "building"}}{{else}}{{initials $c.Name}}{{end}}</span>
+    <div>
+      <h1>{{$c.Name}}</h1>
+      <p class="sub">{{if $c.IsBusiness}}Business{{else}}Person{{end}} · {{template "source" $c}} · added {{day $c.CreatedAt}}</p>
+    </div>
   </div>
   <div class="actions">
     <button type="button" class="btn" data-dialog="edit-dialog">{{icon "edit"}}Edit</button>
@@ -11,33 +14,141 @@
   </div>
 </div>
 
-<div class="stats" style="margin-bottom: 20px">
-  <div class="card stat"><div class="stat-label">Owes</div><div class="stat-value">{{usd $c.BalanceCents}}</div></div>
-  <div class="card stat"><div class="stat-label">Invoices</div><div class="stat-value">{{len .Invoices}}{{if .HasMore}}+{{end}}</div></div>
-  {{if $c.AppID}}<div class="card stat"><div class="stat-label">App reference</div><div class="stat-value mono" style="font-size: 16px; margin-top: 12px">{{$c.ExternalRef}}</div></div>{{end}}
+{{if and .Error (not .EditDialog) (not .RelDialog)}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
+
+<div class="split">
+  <div class="stack">
+    <section class="card">
+      <div class="card-head"><h2>Invoices</h2>{{if $c.BalanceCents}}<span class="sub">Owes {{usd $c.BalanceCents}}</span>{{end}}</div>
+      {{if .Invoices}}
+        {{template "invoice_table" dict "Invoices" .Invoices "Now" .Now "HideClient" true}}
+        {{if .HasMore}}<div class="pager"><a class="btn btn-sm" href="/admin/invoices">All invoices</a></div>{{end}}
+      {{else}}
+        <div class="card-body muted">No invoices yet. <a href="/admin/invoices/new?client={{$c.ID}}">Create one</a>.</div>
+      {{end}}
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Notes</h2><button type="button" class="btn btn-ghost btn-sm" data-dialog="edit-dialog">{{icon "edit"}}Edit</button></div>
+      <div class="card-body">{{if $c.Notes}}<p class="notes">{{$c.Notes}}</p>{{else}}<p class="muted">No notes yet.</p>{{end}}</div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Files</h2><span class="sub">Up to {{.MaxUploadMB}} MB each</span></div>
+      {{if .FilesError}}<div class="card-body" style="padding-bottom: 0"><div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.FilesError}}</span></div></div>{{end}}
+      {{if .Files}}
+      <ul class="file-list">
+        {{range .Files}}
+        <li>
+          <a class="file-icon" href="/admin/clients/{{$c.ID}}/files/{{.ID}}" target="_blank" rel="noreferrer">
+            {{if hasPrefix .ContentType "image/"}}<img src="/admin/clients/{{$c.ID}}/files/{{.ID}}" alt="" loading="lazy">{{else}}{{icon "file"}}{{end}}</a>
+          <div class="what">
+            <a class="primary" href="/admin/clients/{{$c.ID}}/files/{{.ID}}" target="_blank" rel="noreferrer">{{.Filename}}</a>
+            <div class="secondary">{{bytes .SizeBytes}} · {{day .CreatedAt}}</div>
+          </div>
+          <a class="btn btn-ghost btn-sm" href="/admin/clients/{{$c.ID}}/files/{{.ID}}?download=1" title="Download">{{icon "download"}}<span class="sr-only">Download</span></a>
+          <form method="post" action="/admin/clients/{{$c.ID}}/files/{{.ID}}/delete"
+                data-confirm="Delete {{.Filename}}?" data-confirm-body="The file is removed permanently." data-confirm-ok="Delete file" data-confirm-danger>
+            <button class="btn btn-ghost btn-sm btn-danger" title="Delete">{{icon "trash"}}<span class="sr-only">Delete</span></button>
+          </form>
+        </li>
+        {{end}}
+      </ul>
+      {{end}}
+      <form class="dropzone" method="post" action="/admin/clients/{{$c.ID}}/files" enctype="multipart/form-data" data-upload>
+        <label>
+          <input type="file" name="files" multiple required>
+          <span class="dropzone-text">{{icon "upload"}}<span><strong>Choose files</strong> or drop them here</span></span>
+        </label>
+        <noscript><button class="btn btn-sm">Upload</button></noscript>
+      </form>
+    </section>
+  </div>
+
+  <aside>
+    <section class="card">
+      <div class="card-head"><h2>Details</h2><button type="button" class="btn btn-ghost btn-sm" data-dialog="edit-dialog">{{icon "edit"}}Edit</button></div>
+      <div class="card-body">
+        <ul class="facts">
+          <li>{{icon "mail"}}{{if $c.Email}}<a href="mailto:{{$c.Email}}">{{$c.Email}}</a>{{else}}<span class="faint">No email</span>{{end}}</li>
+          <li>{{icon "phone"}}{{if $c.Phone}}<a href="tel:{{$c.Phone}}">{{$c.Phone}}</a>{{else}}<span class="faint">No phone</span>{{end}}</li>
+          {{if not $c.IsBusiness}}<li>{{icon "gift"}}{{if $c.Birthday}}{{day $c.Birthday}} <span class="faint">· age {{$c.Age .Now}}</span>{{else}}<span class="faint">No birthday</span>{{end}}</li>{{end}}
+          {{if $c.Website}}<li>{{icon "globe"}}<a href="{{$c.Website}}" target="_blank" rel="noreferrer">{{$c.Website}}</a></li>{{end}}
+          {{if $c.Address}}<li>{{icon "pin"}}<span class="notes">{{$c.Address}}</span></li>{{end}}
+          {{if $c.AppID}}<li>{{icon "link"}}<span>{{$c.AppName}} ref <span class="mono">{{$c.ExternalRef}}</span></span></li>{{end}}
+        </ul>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Relationships</h2><button type="button" class="btn btn-ghost btn-sm" data-dialog="rel-dialog"{{if not .Others}} disabled title="Add another client first"{{end}}>{{icon "plus"}}Add</button></div>
+      {{if .Relations}}
+      <ul class="rel-list">
+        {{range .Relations}}
+        <li>
+          <span class="avatar avatar-sm{{if eq .Other.Kind "business"}} avatar-business{{end}}">{{if eq .Other.Kind "business"}}{{icon "building"}}{{else}}{{initials .Other.Name}}{{end}}</span>
+          <div class="what"><a class="primary" href="/admin/clients/{{.Other.ID}}">{{.Other.Name}}</a><div class="secondary">{{.Label}}</div></div>
+          <form method="post" action="/admin/clients/{{$c.ID}}/relations/{{.ID}}/delete"
+                data-confirm="Remove this relationship?" data-confirm-body="{{$c.Name}} and {{.Other.Name}} will no longer be linked." data-confirm-ok="Remove">
+            <button class="btn btn-ghost btn-sm" title="Remove">{{icon "x"}}<span class="sr-only">Remove</span></button>
+          </form>
+        </li>
+        {{end}}
+      </ul>
+      {{else}}
+      <div class="card-body muted">Link family, partners, employers and more.</div>
+      {{end}}
+    </section>
+  </aside>
 </div>
 
-<section class="card">
-  <div class="card-head"><h2>Invoices</h2></div>
-  {{if .Invoices}}
-    {{template "invoice_table" dict "Invoices" .Invoices "Now" .Now "HideClient" true}}
-  {{else}}
-    <div class="empty"><div class="empty-icon">{{icon "invoice"}}</div><h3>No invoices yet</h3>
-      <p>Bill {{$c.Name}} for something.</p><a class="btn btn-primary" href="/admin/invoices/new?client={{$c.ID}}">{{icon "plus"}}New invoice</a></div>
-  {{end}}
-</section>
-
-<dialog id="edit-dialog" aria-labelledby="edit-title"{{if .EditDialog}} data-open{{end}}>
-  <form method="post" action="/admin/clients/{{$c.ID}}">
-    <div class="dialog-head"><div><h2 id="edit-title">Edit client</h2>
-      {{if $c.AppID}}<p>If {{$c.AppName}} later sends different details for this client, the app's version wins.</p>{{end}}</div>
+<dialog id="edit-dialog" class="dialog-wide" aria-labelledby="edit-title"{{if .EditDialog}} data-open{{end}}>
+  <form method="post" action="/admin/clients/{{$c.ID}}" data-kind-form>
+    <div class="dialog-head"><div><h2 id="edit-title">Edit {{$c.Name}}</h2>
+      {{if $c.AppID}}<p>If {{$c.AppName}} later sends a different name or email, the app's version wins.</p>{{end}}</div>
       <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
     <div class="dialog-body">
-      {{if .Error}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
-      <div class="field"><label for="e-name">Name</label><input type="text" id="e-name" autocomplete="off" data-1p-ignore name="name" value="{{.Form.Name}}" required maxlength="200"></div>
-      <div class="field"><label for="e-email">Email <span class="help">optional</span></label><input type="email" id="e-email" name="email" value="{{.Form.Email}}"></div>
+      {{if .EditDialog}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
+      <div class="field">
+        <div class="segmented" role="radiogroup" aria-label="Kind">
+          <label><input type="radio" name="kind" value="person"{{if ne .Form.Kind "business"}} checked{{end}}><span>Person</span></label>
+          <label><input type="radio" name="kind" value="business"{{if eq .Form.Kind "business"}} checked{{end}}><span>Business</span></label>
+        </div>
+      </div>
+      <div class="grid-2" style="gap: 0 12px">
+        <div class="field"><label for="e-name">Name</label><input type="text" id="e-name" name="name" value="{{.Form.Name}}" required maxlength="200" autocomplete="off" data-1p-ignore></div>
+        <div class="field"><label for="e-email">Email</label><input type="email" id="e-email" name="email" value="{{.Form.Email}}" autocomplete="off" data-1p-ignore></div>
+        <div class="field"><label for="e-phone">Phone</label><input type="tel" id="e-phone" name="phone" value="{{.Form.Phone}}" maxlength="40" autocomplete="off" data-1p-ignore></div>
+        <div class="field"><label for="e-website">Website</label><input type="url" id="e-website" name="website" value="{{.Form.Website}}" placeholder="https://"></div>
+      </div>
+      <div class="field" data-person-only style="max-width: 220px"><label for="e-birthday">Birthday</label><input type="date" id="e-birthday" name="birthday" value="{{.Form.Birthday}}"></div>
+      <div class="field"><label for="e-address">Address</label><textarea id="e-address" name="address" rows="2" maxlength="500" style="min-height: 0">{{.Form.Address}}</textarea></div>
+      <div class="field"><label for="e-notes">Notes <span class="help">private, never shown to the client</span></label><textarea id="e-notes" name="notes" rows="5" maxlength="20000">{{.Form.Notes}}</textarea></div>
     </div>
     <div class="dialog-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="rel-dialog" aria-labelledby="rel-title"{{if .RelDialog}} data-open{{end}}>
+  <form method="post" action="/admin/clients/{{$c.ID}}/relations" data-relation-form>
+    <div class="dialog-head"><div><h2 id="rel-title">Add relationship</h2><p>Shows on both clients' pages.</p></div>
+      <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
+    <div class="dialog-body">
+      {{if .RelDialog}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
+      <div class="field"><label for="rel-other">Related to</label>
+        <select id="rel-other" name="related" required>
+          <option value="">Choose…</option>
+          {{range .Others}}<option value="{{.ID}}"{{if eq .ID $.RelForm.Related}} selected{{end}}>{{.Name}}{{if .Email}} — {{.Email}}{{end}}</option>{{end}}
+        </select></div>
+      <div class="field"><label for="rel-label">They are {{$c.Name}}'s…</label>
+        <input type="text" id="rel-label" name="label" value="{{.RelForm.Label}}" list="rel-suggestions" required maxlength="60" placeholder="Spouse, Parent, Employer…" autocomplete="off" data-1p-ignore></div>
+      <div class="field"><label for="rel-reverse">…and {{$c.Name}} is their <span class="help">leave blank if it's the same</span></label>
+        <input type="text" id="rel-reverse" name="reverse" value="{{.RelForm.Reverse}}" list="rel-suggestions" maxlength="60" placeholder="Child, Employee…" autocomplete="off" data-1p-ignore></div>
+      <datalist id="rel-suggestions">
+        {{range list "Spouse" "Partner" "Parent" "Child" "Sibling" "Relative" "Friend" "Roommate" "Employer" "Employee" "Owner" "Business" "Colleague" "Client" "Referred by" "Referred"}}<option value="{{.}}">{{end}}
+      </datalist>
+    </div>
+    <div class="dialog-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">Add relationship</button></div>
   </form>
 </dialog>
 {{end}}

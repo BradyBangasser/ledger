@@ -57,6 +57,28 @@ func (i Invoice) RefundDueCents() int64 {
 	return max(0, i.AmountPaidCents-i.TotalCents)
 }
 
+// PaidCents is money actually received (excluding credits).
+func (i Invoice) PaidCents() int64 {
+	var n int64
+	for _, p := range i.Payments {
+		if p.Method != "credit" {
+			n += p.AmountCents
+		}
+	}
+	return n
+}
+
+// CreditCents is the amount settled by credits rather than payments.
+func (i Invoice) CreditCents() int64 {
+	var n int64
+	for _, p := range i.Payments {
+		if p.Method == "credit" {
+			n += p.AmountCents
+		}
+	}
+	return n
+}
+
 // Overdue is true for an open invoice whose due date has passed.
 func (i Invoice) Overdue(now time.Time) bool {
 	return i.Status == InvoiceOpen && i.DueDate != nil && *i.DueDate < now.UTC().Format("2006-01-02")
@@ -165,24 +187,29 @@ func (in *InvoiceInput) validate() (total int64, err error) {
 	if in.Currency != "usd" {
 		return 0, invalid("currency", "only usd is supported")
 	}
-	in.Memo = trimOptional(in.Memo)
-	if in.Memo != nil && len(*in.Memo) > 2000 {
+	return validateBody(&in.Memo, &in.DueDate, in.Lines)
+}
+
+// validateBody checks the parts of an invoice that can be edited later, returning the total.
+func validateBody(memo, dueDate **string, lines []LineInput) (total int64, err error) {
+	*memo = trimOptional(*memo)
+	if *memo != nil && len(**memo) > 2000 {
 		return 0, invalid("memo", "memo must be 2000 characters or fewer")
 	}
-	in.DueDate = trimOptional(in.DueDate)
-	if in.DueDate != nil {
-		if _, err := time.Parse("2006-01-02", *in.DueDate); err != nil {
+	*dueDate = trimOptional(*dueDate)
+	if *dueDate != nil {
+		if _, err := time.Parse("2006-01-02", **dueDate); err != nil {
 			return 0, invalid("due_date", "due_date must be a date like 2026-12-31")
 		}
 	}
-	if len(in.Lines) == 0 {
+	if len(lines) == 0 {
 		return 0, invalid("lines", "an invoice needs at least one line")
 	}
-	if len(in.Lines) > 100 {
+	if len(lines) > 100 {
 		return 0, invalid("lines", "an invoice can have at most 100 lines")
 	}
-	for n := range in.Lines {
-		l := &in.Lines[n]
+	for n := range lines {
+		l := &lines[n]
 		field := fmt.Sprintf("lines[%d]", n)
 		l.Description = strings.TrimSpace(l.Description)
 		switch {
@@ -481,6 +508,19 @@ func (s *Store) RecordPayment(ctx context.Context, appID, invoiceID string, in P
 		return Payment{}, false, invalid("method", "card payments are recorded automatically from Stripe")
 	case !slices.Contains(manualMethods, in.Method):
 		return Payment{}, false, invalid("method", "method must be cash, venmo or other")
+	}
+	return s.recordPayment(ctx, appID, invoiceID, in)
+}
+
+// ApplyCredit settles part or all of an invoice without the client paying (admin only).
+// It's recorded like a payment with method "credit"; the note is the reason shown on the invoice.
+func (s *Store) ApplyCredit(ctx context.Context, invoiceID string, amountCents int64, reason *string) (Payment, error) {
+	p, _, err := s.recordPayment(ctx, "", invoiceID, PaymentInput{Method: "credit", AmountCents: amountCents, Note: reason})
+	return p, err
+}
+
+func (s *Store) recordPayment(ctx context.Context, appID, invoiceID string, in PaymentInput) (Payment, bool, error) {
+	switch {
 	case in.AmountCents <= 0:
 		return Payment{}, false, invalid("amount_cents", "amount must be more than zero")
 	case in.AmountCents > money.MaxCents:
@@ -584,3 +624,67 @@ func nullable(s string) *string {
 }
 
 func invoiceLabel(n int) string { return fmt.Sprintf("INV-%d", n) }
+
+// InvoiceEdit is what can change on an open invoice. The client and app can't change.
+type InvoiceEdit struct {
+	Memo    *string
+	DueDate *string
+	Lines   []LineInput
+}
+
+// UpdateInvoice replaces an open invoice's lines, memo and due date (admin only). The new total
+// can't be less than what's already been paid; if it equals it, the invoice becomes paid.
+func (s *Store) UpdateInvoice(ctx context.Context, id string, in InvoiceEdit) (Invoice, error) {
+	total, err := validateBody(&in.Memo, &in.DueDate, in.Lines)
+	if err != nil {
+		return Invoice{}, err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Invoice{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	owner, status, _, paid, err := lockInvoice(ctx, tx, "", id)
+	if err != nil {
+		return Invoice{}, err
+	}
+	if status != InvoiceOpen {
+		return Invoice{}, &StateError{fmt.Sprintf("only open invoices can be edited; this one is %s", status)}
+	}
+	if total < paid {
+		return Invoice{}, invalid("lines", "the total can't be less than the %s already paid", money.Format(paid))
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE invoices SET total_cents = $2, memo = $3, due_date = $4::date,
+			status  = CASE WHEN $2 <= amount_paid_cents THEN 'paid'::invoice_status ELSE status END,
+			paid_at = CASE WHEN $2 <= amount_paid_cents THEN now() ELSE paid_at END
+		WHERE id = $1`, id, total, in.Memo, in.DueDate); err != nil {
+		return Invoice{}, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM invoice_lines WHERE invoice_id = $1`, id); err != nil {
+		return Invoice{}, err
+	}
+	for n, l := range in.Lines {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO invoice_lines (invoice_id, position, description, quantity, unit_amount_cents, amount_cents)
+			VALUES ($1, $2, $3, $4, $5, $6)`, id, n, l.Description, l.Quantity, l.UnitAmountCents, l.Quantity*l.UnitAmountCents); err != nil {
+			return Invoice{}, err
+		}
+	}
+
+	inv, err := s.getInvoice(ctx, tx, "", id)
+	if err != nil {
+		return Invoice{}, err
+	}
+	if err := enqueue(ctx, tx, owner, "invoice.updated", map[string]any{"invoice": inv}); err != nil {
+		return Invoice{}, err
+	}
+	if inv.Status == InvoicePaid {
+		if err := enqueue(ctx, tx, owner, "invoice.paid", map[string]any{"invoice": inv}); err != nil {
+			return Invoice{}, err
+		}
+	}
+	return inv, tx.Commit(ctx)
+}

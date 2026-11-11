@@ -1,11 +1,23 @@
 {{define "content"}}
+{{with .Editing}}
+<a class="crumbs" href="/admin/invoices/{{.ID}}">{{icon "back"}}{{.Label}}</a>
+<div class="page-head"><div><h1>Edit {{.Label}}</h1><p class="sub">Changes show on the client's invoice right away{{if .AppID}}, and {{.AppName}} gets an invoice.updated webhook{{end}}.</p></div></div>
+{{else}}
 <a class="crumbs" href="/admin/invoices">{{icon "back"}}Invoices</a>
 <div class="page-head"><div><h1>New invoice</h1><p class="sub">Bill an existing client, or anyone by name and email.</p></div></div>
+{{end}}
 
 {{if .Error}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
 
-<form method="post" action="/admin/invoices" class="split">
+<form method="post" action="{{with .Editing}}/admin/invoices/{{.ID}}/edit{{else}}/admin/invoices{{end}}" class="split">
   <div class="stack">
+    {{with .Editing}}
+    <section class="card">
+      <div class="card-head"><h2>Billed to</h2></div>
+      <div class="card-body"><a href="/admin/clients/{{.Client.ID}}">{{.Client.Name}}</a>{{if .Client.Email}} <span class="faint">· {{.Client.Email}}</span>{{end}}
+        {{if .AmountPaidCents}}<p class="help" style="margin-top: 6px">{{usd .AmountPaidCents}} has been paid, so the new total can't be less than that.</p>{{end}}</div>
+    </section>
+    {{else}}
     <section class="card" data-bill-to>
       <div class="card-head">
         <h2>Bill to</h2>
@@ -38,6 +50,7 @@
         </div>
       </div>
     </section>
+    {{end}}
 
     <section class="card">
       <div class="card-head"><h2>Items</h2></div>
@@ -67,8 +80,12 @@
   <aside>
     <section class="card card-body">
       <div class="total-row"><span class="summary-label">Total</span><span class="summary-amount" data-total>$0.00</span></div>
+      {{with .Editing}}
+      <div class="actions-col"><button class="btn btn-primary btn-lg">Save changes</button><a class="btn" href="/admin/invoices/{{.ID}}">Cancel</a></div>
+      {{else}}
       <div class="actions-col"><button class="btn btn-primary btn-lg">Create invoice</button></div>
       <p class="help" style="margin-top: 12px">You'll get a link to send. The client can view the invoice and pay by card or Venmo.</p>
+      {{end}}
     </section>
   </aside>
 </form>

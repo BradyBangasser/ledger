@@ -1,16 +1,17 @@
 {{/*
   invoice_doc renders an invoice as a document. Expects a dict with:
-    Invoice (store.Invoice), BusinessName, BusinessEmail (string), Overdue (bool)
+    Invoice (store.Invoice), BusinessName, BusinessEmail, LogoURL (string), Overdue (bool)
 */}}
-{{define "invoice_doc"}}{{$i := .Invoice}}
+{{define "invoice_doc"}}{{$i := .Invoice}}{{$open := eq (print $i.Status) "open"}}
 <article class="doc">
   <header class="doc-head">
-    <div>
+    <div class="doc-brand">
+      {{if .LogoURL}}<img class="doc-logo" src="{{.LogoURL}}" alt="{{.BusinessName}}">{{end}}
       <div class="doc-from">{{.BusinessName}}</div>
       {{if .BusinessEmail}}<div class="doc-from-sub">{{.BusinessEmail}}</div>{{end}}
     </div>
     <div class="doc-title">
-      <div class="doc-word">Invoice</div>
+      <h1>Invoice</h1>
       <div class="doc-number">{{$i.Label}}</div>
       {{if .Overdue}}<span class="badge badge-overdue">Overdue</span>
       {{else if eq (print $i.Status) "paid"}}<span class="badge badge-paid">Paid</span>
@@ -30,21 +31,40 @@
     <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Amount</th></tr></thead>
     <tbody>
     {{range $i.Lines}}
-      <tr><td>{{.Description}}</td><td class="num qty">{{.Quantity}}</td><td class="num qty">{{usd .UnitAmountCents}}</td><td class="num">{{usd .AmountCents}}</td></tr>
+      <tr><td>{{.Description}}</td><td class="num muted">{{.Quantity}}</td><td class="num muted">{{usd .UnitAmountCents}}</td><td class="num">{{usd .AmountCents}}</td></tr>
     {{end}}
     </tbody>
   </table>
 
   <div class="doc-totals">
     <div class="grand"><span>Total</span><span>{{usd $i.TotalCents}}</span></div>
-    {{if $i.AmountPaidCents}}<div class="muted"><span>Paid</span><span>−{{usd $i.AmountPaidCents}}</span></div>{{end}}
-    {{if eq (print $i.Status) "open"}}<div class="due"><span>Amount due</span><span>{{usd $i.AmountDueCents}}</span></div>{{end}}
+    {{with $i.PaidCents}}<div class="muted"><span>Paid</span><span>−{{usd .}}</span></div>{{end}}
+    {{with $i.CreditCents}}<div class="muted"><span>Credit</span><span>−{{usd .}}</span></div>{{end}}
+    {{if $open}}<div class="due"><span>Amount due</span><span>{{usd $i.AmountDueCents}}</span></div>
+    {{else if eq (print $i.Status) "paid"}}<div class="due"><span>Balance</span><span>{{usd 0}}</span></div>{{end}}
   </div>
 
+  {{if $i.Payments}}
+  <section class="doc-section">
+    <h3>Payments</h3>
+    <table class="doc-payments">
+      <tbody>
+      {{range $i.Payments}}
+        <tr>
+          <td class="when">{{day .CreatedAt}}</td>
+          <td>{{method .Method}}{{if and .Note (eq .Method "credit")}}<span class="muted"> · {{.Note}}</span>{{end}}</td>
+          <td class="num">{{usd .AmountCents}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </section>
+  {{end}}
+
   {{if $i.Memo}}
-  <section class="doc-notes">
+  <section class="doc-section">
     <h3>Notes</h3>
-    <p>{{$i.Memo}}</p>
+    <p class="doc-notes">{{$i.Memo}}</p>
   </section>
   {{end}}
 </article>

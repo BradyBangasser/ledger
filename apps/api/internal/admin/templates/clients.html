@@ -1,13 +1,13 @@
 {{define "content"}}
 <div class="page-head">
-  <div><h1>Clients</h1><p class="sub">People you bill, directly or through your apps.</p></div>
+  <div><h1>Clients</h1><p class="sub">People and businesses you bill, directly or through your apps.</p></div>
   <div class="actions"><button type="button" class="btn btn-primary" data-dialog="client-dialog">{{icon "plus"}}New client</button></div>
 </div>
 
 <section class="card">
   <div class="toolbar">
     <form method="get" action="/admin/clients">
-      <div class="search">{{icon "search"}}<input type="search" name="q" value="{{.Query}}" placeholder="Search name, email or ref" aria-label="Search"></div>
+      <div class="search">{{icon "search"}}<input type="search" name="q" value="{{.Query}}" placeholder="Search name, email, phone" aria-label="Search"></div>
       <select name="app" aria-label="Source" data-autosubmit>
         <option value="">All sources</option>
         <option value="direct"{{if eq .FilterApp "direct"}} selected{{end}}>Direct</option>
@@ -21,7 +21,9 @@
     <tbody>
     {{range .Clients}}
       <tr data-href="/admin/clients/{{.ID}}">
-        <td><a class="primary" href="/admin/clients/{{.ID}}">{{.Name}}</a><div class="secondary">{{if .Email}}{{.Email}}{{else}}No email{{end}}</div></td>
+        <td><div class="row" style="gap: 10px; flex-wrap: nowrap">
+          <span class="avatar avatar-sm{{if .IsBusiness}} avatar-business{{end}}">{{if .IsBusiness}}{{icon "building"}}{{else}}{{initials .Name}}{{end}}</span>
+          <div><a class="primary" href="/admin/clients/{{.ID}}">{{.Name}}</a><div class="secondary">{{if .Email}}{{.Email}}{{else if .Phone}}{{.Phone}}{{else}}No contact details{{end}}</div></div></div></td>
         <td>{{template "source" .}}{{if .AppID}}<div class="secondary mono">{{.ExternalRef}}</div>{{end}}</td>
         <td class="num">{{if .BalanceCents}}<span class="primary">{{usd .BalanceCents}}</span>{{else}}<span class="faint">—</span>{{end}}</td>
         <td class="faint">{{day .CreatedAt}}</td>
@@ -45,10 +47,20 @@
       <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
     <div class="dialog-body">
       {{if .Error}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
+      <div class="field">
+        <div class="segmented" role="radiogroup" aria-label="Kind">
+          <label><input type="radio" name="kind" value="person"{{if ne .Form.Kind "business"}} checked{{end}}><span>Person</span></label>
+          <label><input type="radio" name="kind" value="business"{{if eq .Form.Kind "business"}} checked{{end}}><span>Business</span></label>
+        </div>
+      </div>
       <div class="field"><label for="c-name">Name</label>
         <input type="text" id="c-name" autocomplete="off" data-1p-ignore name="name" value="{{.Form.Name}}" required maxlength="200"></div>
-      <div class="field"><label for="c-email">Email <span class="help">optional</span></label>
-        <input type="email" id="c-email" name="email" value="{{.Form.Email}}"></div>
+      <div class="grid-2" style="gap: 0 12px">
+        <div class="field"><label for="c-email">Email <span class="help">optional</span></label>
+          <input type="email" id="c-email" name="email" value="{{.Form.Email}}" autocomplete="off" data-1p-ignore></div>
+        <div class="field"><label for="c-phone">Phone <span class="help">optional</span></label>
+          <input type="tel" id="c-phone" name="phone" value="{{.Form.Phone}}" maxlength="40" autocomplete="off" data-1p-ignore></div>
+      </div>
       <div class="field"><label for="c-app">Belongs to</label>
         <select id="c-app" name="app">
           <option value="">Direct (no app)</option>

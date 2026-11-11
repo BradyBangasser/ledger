@@ -25,6 +25,9 @@ type Config struct {
 	// process, so restarting the server signs everyone out.
 	AdminPassword string
 	SessionSecret string
+
+	// FilesDir is where uploaded files are stored (until S3 is configured).
+	FilesDir string
 }
 
 func Load() (Config, error) {
@@ -38,6 +41,7 @@ func Load() (Config, error) {
 		VenmoHandle:         os.Getenv("VENMO_HANDLE"),
 		AdminPassword:       os.Getenv("ADMIN_PASSWORD"),
 		SessionSecret:       os.Getenv("SESSION_SECRET"),
+		FilesDir:            get("FILES_DIR", "data/files"),
 	}
 
 	port, err := strconv.Atoi(get("PORT", "8787"))

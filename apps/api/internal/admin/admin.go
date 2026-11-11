@@ -15,8 +15,10 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/bbangasser/ledger/apps/api/internal/apikey"
+	"github.com/bbangasser/ledger/apps/api/internal/files"
 	"github.com/bbangasser/ledger/apps/api/internal/store"
 	"github.com/bbangasser/ledger/apps/api/internal/ui"
 )
@@ -35,6 +37,8 @@ type Config struct {
 	BusinessEmail string
 	// PublicURL is used to build pay links.
 	PublicURL string
+	// Files stores uploaded client files and the logo.
+	Files files.Store
 }
 
 type Admin struct {
@@ -46,6 +50,7 @@ type Admin struct {
 	businessName  string
 	businessEmail string
 	publicURL     string
+	files         files.Store
 	now           func() time.Time
 	failDelay     time.Duration
 }
@@ -59,6 +64,7 @@ func New(st *store.Store, cfg Config) (*Admin, error) {
 		pages:         map[string]*template.Template{},
 		businessName:  cfg.BusinessName,
 		businessEmail: cfg.BusinessEmail,
+		files:         cfg.Files,
 		publicURL:     strings.TrimRight(cfg.PublicURL, "/"),
 		now:           time.Now,
 		failDelay:     time.Second,
@@ -81,8 +87,11 @@ func New(st *store.Store, cfg Config) (*Admin, error) {
 		return ""
 	}
 	funcs["has"] = func(list []string, s string) bool { return slices.Contains(list, s) }
+	funcs["initials"] = initials
+	funcs["inc"] = func(n int) int { return n + 1 }
+	funcs["bytes"] = humanBytes
 	for _, name := range []string{"login", "overview", "apps", "app", "key_created", "key_edit", "error",
-		"clients", "client", "invoices", "invoice_new", "invoice", "webhooks", "webhook"} {
+		"clients", "client", "invoices", "invoice_new", "invoice", "webhooks", "webhook", "settings"} {
 		t, err := template.New(name).Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html")
 		if err == nil {
 			t, err = t.ParseFS(ui.Templates, "templates/*.html")
@@ -122,6 +131,7 @@ func (a *Admin) Register(mux *http.ServeMux) {
 	m.Handle("POST /admin/apps/{app}/keys/{key}/revoke", a.authed(a.revokeKey))
 	a.registerBilling(m)
 	a.registerWebhooks(m)
+	a.registerSettings(m)
 
 	// Reject cross-site form posts (CSRF) and keep secrets out of caches.
 	protected := http.NewCrossOriginProtection().Handler(m)
@@ -219,6 +229,14 @@ var flashes = map[string]string{
 	"webhook-retry":    "Queued. The worker will send it within a few seconds.",
 	"webhook-test":     "Test event queued. It will appear below once sent.",
 	"client-saved":     "Client updated.",
+	"relation-added":   "Relationship added.",
+	"relation-removed": "Relationship removed.",
+	"files-uploaded":   "Uploaded.",
+	"file-deleted":     "File deleted.",
+	"invoice-saved":    "Invoice updated.",
+	"credit-applied":   "Credit applied.",
+	"logo-saved":       "Logo updated. It now appears on your invoices.",
+	"logo-removed":     "Logo removed.",
 }
 
 func (a *Admin) render(w http.ResponseWriter, status int, name string, data any) {
@@ -620,4 +638,35 @@ func (a *Admin) revokeKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirect(w, r, "/admin/apps/"+id, "key-revoked")
+}
+
+// initials returns up to two letters for an avatar, e.g. "Jordan Alvarez" -> "JA".
+func initials(name string) string {
+	var out []rune
+	for _, w := range strings.Fields(name) {
+		for _, r := range w {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				out = append(out, unicode.ToUpper(r))
+				break
+			}
+		}
+		if len(out) == 2 {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return "?"
+	}
+	return string(out)
+}
+
+func humanBytes(n int64) string {
+	switch {
+	case n < 1<<10:
+		return fmt.Sprintf("%d B", n)
+	case n < 1<<20:
+		return fmt.Sprintf("%.0f KB", float64(n)/(1<<10))
+	default:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	}
 }

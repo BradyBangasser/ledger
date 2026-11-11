@@ -6,6 +6,7 @@
     <p class="sub"><a href="/admin/clients/{{$i.Client.ID}}">{{$i.Client.Name}}</a> · {{template "source" $i}} · created {{day $i.CreatedAt}}</p>
   </div>
   <div class="actions">
+    {{if $open}}<a class="btn" href="/admin/invoices/{{$i.ID}}/edit">{{icon "edit"}}Edit</a>{{end}}
     <button type="button" class="btn" data-copy="{{.PayURL}}">{{icon "copy"}}<span>Copy link</span></button>
     <a class="btn" href="{{.PayURL}}" target="_blank" rel="noreferrer">{{icon "external"}}View as client</a>
   </div>
@@ -19,7 +20,7 @@
 
 <div class="split">
   <div class="stack">
-    <div class="preview">{{template "invoice_doc" dict "Invoice" $i "BusinessName" .BusinessName "BusinessEmail" .BusinessEmail "Overdue" .Overdue}}</div>
+    <div class="preview">{{template "invoice_doc" dict "Invoice" $i "BusinessName" .BusinessName "BusinessEmail" .BusinessEmail "LogoURL" .LogoURL "Overdue" .Overdue}}</div>
 
     <section class="card">
       <div class="card-head"><h2>Payments</h2>{{if $open}}<button type="button" class="btn btn-sm" data-dialog="pay-dialog">{{icon "plus"}}Record payment</button>{{end}}</div>
@@ -27,7 +28,7 @@
       <ul class="timeline">
         {{range $i.Payments}}
         <li>
-          <span class="dot">{{if eq .Method "card"}}{{icon "card"}}{{else}}{{icon "cash"}}{{end}}</span>
+          <span class="dot{{if eq .Method "credit"}} dot-credit{{end}}">{{if eq .Method "card"}}{{icon "card"}}{{else if eq .Method "credit"}}{{icon "credit"}}{{else}}{{icon "cash"}}{{end}}</span>
           <div class="what">
             <div class="primary">{{method .Method}}
               {{if and .Provider (eq (deref .Provider) "stripe")}} · <a href="https://dashboard.stripe.com/payments/{{deref .ProviderRef}}" target="_blank" rel="noreferrer">View in Stripe</a>{{end}}</div>
@@ -60,11 +61,13 @@
       {{end}}
       <div class="summary-rows">
         <div><span>Total</span><span>{{usd $i.TotalCents}}</span></div>
-        <div><span>Paid</span><span>{{usd $i.AmountPaidCents}}</span></div>
+        <div><span>Paid</span><span>{{usd $i.PaidCents}}</span></div>
+        {{with $i.CreditCents}}<div><span>Credit</span><span>{{usd .}}</span></div>{{end}}
       </div>
       {{if $open}}
       <div class="actions-col">
         <button type="button" class="btn btn-primary" data-dialog="pay-dialog">{{icon "cash"}}Record payment</button>
+        <button type="button" class="btn" data-dialog="credit-dialog">{{icon "credit"}}Apply credit</button>
         {{if .MailtoURL}}<a class="btn" href="{{.MailtoURL}}">{{icon "mail"}}Email to {{$i.Client.Name}}</a>{{end}}
         <button type="button" class="btn" data-copy="{{.PayURL}}">{{icon "copy"}}<span>Copy pay link</span></button>
       </div>
@@ -108,6 +111,22 @@
         <input type="text" id="pay-note" name="note" value="{{.PayForm.Note}}" maxlength="1000" placeholder="Venmo @handle, check number…"></div>
     </div>
     <div class="dialog-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">Record payment</button></div>
+  </form>
+</dialog>
+
+<dialog id="credit-dialog" aria-labelledby="credit-title"{{if .CreditDialog}} data-open{{end}}>
+  <form method="post" action="/admin/invoices/{{$i.ID}}/credit">
+    <div class="dialog-head"><div><h2 id="credit-title">Apply credit</h2><p>Settle some or all of the balance without the client paying. It shows on the invoice as a credit.</p></div>
+      <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
+    <div class="dialog-body">
+      {{if .CreditDialog}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
+      <div class="field"><label for="credit-amount">Amount</label>
+        <div class="input-prefix"><span>$</span><input type="text" id="credit-amount" name="amount" value="{{.CreditForm.Amount}}" inputmode="decimal" required></div>
+        <span class="help">The full balance is {{usd $i.AmountDueCents}}.</span></div>
+      <div class="field"><label for="credit-reason">Reason <span class="help">optional, shown to the client</span></label>
+        <input type="text" id="credit-reason" name="reason" value="{{.CreditForm.Note}}" maxlength="1000" placeholder="Late fee removed, goodwill credit…" autocomplete="off" data-1p-ignore></div>
+    </div>
+    <div class="dialog-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">Apply credit</button></div>
   </form>
 </dialog>
 {{end}}

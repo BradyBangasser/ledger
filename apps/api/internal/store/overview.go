@@ -24,8 +24,8 @@ func (s *Store) Overview(ctx context.Context) (Overview, error) {
 			count(*) FILTER (WHERE status = 'open'),
 			coalesce(sum(total_cents - amount_paid_cents) FILTER (WHERE status = 'open' AND due_date < `+utcToday+`), 0)::bigint,
 			count(*) FILTER (WHERE status = 'open' AND due_date < `+utcToday+`),
-			(SELECT coalesce(sum(amount_cents), 0)::bigint FROM payments WHERE created_at > now() - interval '30 days'),
-			(SELECT count(*) FROM payments WHERE created_at > now() - interval '30 days'),
+			(SELECT coalesce(sum(amount_cents), 0)::bigint FROM payments WHERE method <> 'credit' AND created_at > now() - interval '30 days'),
+			(SELECT count(*) FROM payments WHERE method <> 'credit' AND created_at > now() - interval '30 days'),
 			(SELECT count(*) FROM webhook_deliveries WHERE status = 'failed')
 		FROM invoices`).
 		Scan(&o.OutstandingCents, &o.OpenCount, &o.OverdueCents, &o.OverdueCount, &o.Paid30dCents, &o.Paid30dCount, &o.FailedWebhooks)

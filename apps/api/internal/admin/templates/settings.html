@@ -1,0 +1,38 @@
+{{define "content"}}
+<div class="page-head"><div><h1>Settings</h1><p class="sub">How your invoices look to clients.</p></div></div>
+
+<div class="stack" style="max-width: 720px">
+  <section class="card">
+    <div class="card-head"><h2>Logo</h2><span class="sub">PNG, JPEG, WebP or SVG, up to 2 MB</span></div>
+    <div class="card-body">
+      {{if .Error}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
+      <div class="logo-row">
+        <div class="logo-preview">{{if .LogoURL}}<img src="{{.LogoURL}}" alt="Current logo">{{else}}<span class="faint">No logo</span>{{end}}</div>
+        <div class="stack" style="gap: 8px">
+          <form method="post" action="/admin/settings/logo" enctype="multipart/form-data" data-upload>
+            <label class="btn">{{icon "upload"}}<span>{{if .LogoURL}}Replace logo{{else}}Upload logo{{end}}</span>
+              <input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/svg+xml" required hidden></label>
+            <noscript><button class="btn btn-sm">Upload</button></noscript>
+          </form>
+          {{if .LogoURL}}
+          <form method="post" action="/admin/settings/logo/delete" data-confirm="Remove the logo?" data-confirm-body="Invoices will show just your business name." data-confirm-ok="Remove">
+            <button class="btn btn-ghost btn-danger btn-sm">Remove</button></form>
+          {{end}}
+        </div>
+      </div>
+      <p class="help" style="margin-top: 12px">Shown at the top of every invoice. A wide logo on a transparent background works best.</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Business</h2><span class="sub">Set in the server's environment</span></div>
+    <div class="card-body">
+      <dl class="dl">
+        <dt>Name</dt><dd>{{.BusinessName}} <span class="faint mono">BUSINESS_NAME</span></dd>
+        <dt>Email</dt><dd>{{if .BusinessEmail}}{{.BusinessEmail}}{{else}}<span class="faint">Not set</span>{{end}} <span class="faint mono">BUSINESS_EMAIL</span></dd>
+        <dt>Pay links</dt><dd>{{.PublicURL}}/pay/… <span class="faint mono">PUBLIC_URL</span></dd>
+      </dl>
+    </div>
+  </section>
+</div>
+{{end}}

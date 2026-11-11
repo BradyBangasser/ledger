@@ -1,7 +1,9 @@
 package admin
 
 import (
+	"bytes"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -9,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bbangasser/ledger/apps/api/internal/files"
 	"github.com/bbangasser/ledger/apps/api/internal/store"
 	"github.com/bbangasser/ledger/apps/api/internal/testdb"
 )
@@ -20,7 +23,8 @@ type harness struct {
 }
 
 func newHarness(t *testing.T, st *store.Store) *harness {
-	adm, err := New(st, Config{Password: "pw", SessionKey: []byte("k"), BusinessName: "Test", PublicURL: "https://ledger.test"})
+	adm, err := New(st, Config{Password: "pw", SessionKey: []byte("k"), BusinessName: "Test", PublicURL: "https://ledger.test",
+		Files: files.Disk{Dir: t.TempDir()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +51,16 @@ func (h *harness) do(resp *http.Response, err error) (int, string, string) {
 func (h *harness) post(path string, form url.Values) (int, string, string) {
 	h.t.Helper()
 	return h.do(h.c.PostForm(h.srv.URL+path, form))
+}
+
+func (h *harness) upload(path, field, filename string, data []byte) (int, string, string) {
+	h.t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, _ := mw.CreateFormFile(field, filename)
+	fw.Write(data)
+	mw.Close()
+	return h.do(h.c.Post(h.srv.URL+path, mw.FormDataContentType(), &buf))
 }
 
 func (h *harness) get(path string) (int, string, string) {
@@ -268,5 +282,117 @@ func TestDirectInvoices(t *testing.T) {
 	// Static assets are served with a version for cache-busting.
 	if !strings.Contains(body, "/static/admin.css?v=") {
 		t.Fatal("admin.css should be versioned")
+	}
+}
+
+func TestProfilesFilesAndLogo(t *testing.T) {
+	st := store.New(testdb.New(t))
+	ctx := t.Context()
+	h := newHarness(t, st)
+
+	_, path, _ := h.post("/admin/clients", url.Values{"kind": {"person"}, "name": {"Jordan Alvarez"}, "email": {"jordan@example.com"}, "phone": {"555-0199"}})
+	_, bizPath, _ := h.post("/admin/clients", url.Values{"kind": {"business"}, "name": {"Acme Brewing"}})
+	jordan := strings.TrimPrefix(path, "/admin/clients/")
+	acme := strings.TrimPrefix(bizPath, "/admin/clients/")
+
+	// Profile edit, including validation re-opening the dialog.
+	if status, _, body := h.post(path, url.Values{"kind": {"person"}, "name": {"Jordan Alvarez"}, "birthday": {"3000-01-01"}}); status != 422 || !strings.Contains(body, `id="edit-dialog" class="dialog-wide" aria-labelledby="edit-title" data-open`) {
+		t.Fatalf("bad birthday: %d", status)
+	}
+	_, _, body := h.post(path, url.Values{"kind": {"person"}, "name": {"Jordan Alvarez"}, "email": {"jordan@example.com"}, "phone": {"555-0199"},
+		"birthday": {"1990-04-21"}, "address": {"12 Hop Lane"}, "notes": {"Brews a great saison.\nAllergic to cats."}})
+	for _, want := range []string{"Client updated", "555-0199", "Apr 21, 1990", "12 Hop Lane", "Allergic to cats.", ">JA<"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("profile page missing %q", want)
+		}
+	}
+
+	// Relationship shows on both sides with the right labels.
+	h.post(path+"/relations", url.Values{"related": {acme}, "label": {"Employer"}, "reverse": {"Employee"}})
+	if _, _, body := h.get(path); !strings.Contains(body, "Acme Brewing") || !strings.Contains(body, `<div class="secondary">Employer</div>`) {
+		t.Fatal("relation missing on Jordan's page")
+	}
+	if _, _, body := h.get(bizPath); !strings.Contains(body, "Jordan Alvarez") || !strings.Contains(body, `<div class="secondary">Employee</div>`) {
+		t.Fatal("relation missing on Acme's page")
+	}
+
+	// File upload, inline view, forced download, delete.
+	status, _, body := h.upload(path+"/files", "files", "w9 form.pdf", []byte("%PDF-1.4 fake"))
+	if status != 200 || !strings.Contains(body, "w9 form.pdf") {
+		t.Fatalf("upload: %d", status)
+	}
+	list, _ := st.ListFiles(ctx, jordan)
+	if len(list) != 1 || list[0].ContentType != "application/pdf" {
+		t.Fatalf("files: %+v", list)
+	}
+	fileURL := path + "/files/" + list[0].ID
+	resp, err := h.c.Get(h.srv.URL + fileURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.Header.Get("Content-Disposition") != `inline; filename="w9 form.pdf"` || resp.Header.Get("X-Content-Type-Options") != "nosniff" ||
+		!strings.Contains(resp.Header.Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("file headers: %v", resp.Header)
+	}
+	// HTML uploads are never rendered inline.
+	h.upload(path+"/files", "files", "evil.html", []byte("<html><script>alert(1)</script></html>"))
+	list, _ = st.ListFiles(ctx, jordan)
+	resp, _ = h.c.Get(h.srv.URL + path + "/files/" + list[0].ID)
+	resp.Body.Close()
+	if !strings.HasPrefix(resp.Header.Get("Content-Disposition"), "attachment") {
+		t.Fatalf("html file should download: %v", resp.Header)
+	}
+	h.post(fileURL+"/delete", nil)
+	if list, _ = st.ListFiles(ctx, jordan); len(list) != 1 {
+		t.Fatalf("after delete: %d files", len(list))
+	}
+	if status, _, _ := h.get(fileURL); status != 404 {
+		t.Fatalf("deleted file: %d", status)
+	}
+
+	// Logo: non-images are rejected; a PNG shows in settings.
+	if status, _, body := h.upload("/admin/settings/logo", "logo", "logo.txt", []byte("hello")); status != 422 || !strings.Contains(body, "Use a PNG") {
+		t.Fatalf("bad logo: %d", status)
+	}
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89")
+	if _, _, body := h.upload("/admin/settings/logo", "logo", "logo.png", png); !strings.Contains(body, "Logo updated") || !strings.Contains(body, "/branding/logo?v=") {
+		t.Fatal("logo upload")
+	}
+	if logo, _ := st.GetLogo(ctx); logo == nil || logo.ContentType != "image/png" {
+		t.Fatalf("logo setting: %+v", logo)
+	}
+}
+
+func TestEditAndCreditPages(t *testing.T) {
+	st := store.New(testdb.New(t))
+	h := newHarness(t, st)
+	_, path, _ := h.post("/admin/invoices", url.Values{"bill_to": {"new"}, "name": {"Pat"},
+		"line_description": {"Hours"}, "line_quantity": {"10"}, "line_price": {"80"}})
+
+	_, _, body := h.get(path + "/edit")
+	if !strings.Contains(body, "Edit INV-") || !strings.Contains(body, `value="80.00"`) || !strings.Contains(body, "Save changes") {
+		t.Fatal("edit page should be prefilled")
+	}
+	_, _, body = h.post(path+"/edit", url.Values{"memo": {"Revised estimate"}, "due_date": {"2027-02-01"},
+		"line_description": {"Hours", "Materials"}, "line_quantity": {"8", "1"}, "line_price": {"80", "45.50"}})
+	for _, want := range []string{"Invoice updated", "$685.50", "Materials", "Revised estimate"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("after edit missing %q", want)
+		}
+	}
+
+	h.post(path+"/payments", url.Values{"method": {"cash"}, "amount": {"600"}})
+	if status, _, body := h.post(path+"/credit", url.Values{"amount": {"100"}}); status != 422 || !strings.Contains(body, "more than the $85.50 still due") {
+		t.Fatalf("over-credit: %d", status)
+	}
+	_, _, body = h.post(path+"/credit", url.Values{"amount": {"85.50"}, "reason": {"Rounding courtesy"}})
+	for _, want := range []string{"Credit applied", "badge badge-paid", "Rounding courtesy", "<span>Credit</span><span>−$85.50</span>", "<span>Paid</span><span>−$600.00</span>"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("after credit missing %q", want)
+		}
+	}
+	if strings.Contains(body, `href="`+path+`/edit"`) {
+		t.Fatal("paid invoices shouldn't offer Edit")
 	}
 }

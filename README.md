@@ -35,6 +35,8 @@ Settings come from environment variables. `make dev` and `make test` load `.env`
 | `STRIPE_SECRET_KEY` | — | Cards are on only when both Stripe values are set |
 | `STRIPE_WEBHOOK_SECRET` | — | From the Stripe webhook endpoint, or from `stripe listen` |
 | `VENMO_HANDLE` | — | Venmo username for prefilled pay links. Blank hides Venmo. |
+| `BUSINESS_EMAIL` | — | Contact email shown on invoices |
+| `FILES_DIR` | `data/files` | Where uploaded client files and the logo are stored. Back it up with the database. |
 
 ### Stripe
 

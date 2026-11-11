@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bbangasser/ledger/apps/api/internal/files"
 	"github.com/bbangasser/ledger/apps/api/internal/money"
 	"github.com/bbangasser/ledger/apps/api/internal/store"
 	"github.com/bbangasser/ledger/apps/api/internal/stripe"
@@ -33,6 +34,8 @@ type Config struct {
 	StripeWebhookSecret string
 	// VenmoHandle is blank when Venmo is off.
 	VenmoHandle string
+	// Files holds the uploaded logo.
+	Files files.Store
 }
 
 type Pay struct {
@@ -57,6 +60,7 @@ func New(st *store.Store, cfg Config) (*Pay, error) {
 
 func (p *Pay) Register(mux *http.ServeMux) {
 	mux.Handle("GET /pay/{token}", headers(http.HandlerFunc(p.show)))
+	mux.HandleFunc("GET /branding/logo", p.logo)
 	mux.Handle("POST /pay/{token}/checkout", headers(http.NewCrossOriginProtection().Handler(http.HandlerFunc(p.checkout))))
 	if p.cfg.Stripe != nil {
 		mux.HandleFunc("POST /webhooks/stripe", p.stripeWebhook)
@@ -76,6 +80,7 @@ func headers(h http.Handler) http.Handler {
 type view struct {
 	BusinessName  string
 	BusinessEmail string
+	LogoURL       string
 	Invoice       store.Invoice
 	Overdue       bool
 	CardEnabled   bool
@@ -109,6 +114,9 @@ func (p *Pay) render(w http.ResponseWriter, r *http.Request, status int, inv sto
 		Overdue:       inv.Overdue(p.now()),
 		CardEnabled:   p.cfg.Stripe != nil,
 		Error:         errMsg,
+	}
+	if logo, err := p.store.GetLogo(r.Context()); err == nil && logo != nil {
+		v.LogoURL = "/branding/logo?v=" + logo.Version
 	}
 	if c := r.URL.Query().Get("checkout"); c == "success" || c == "cancel" {
 		v.Checkout = c
@@ -221,4 +229,29 @@ func (p *Pay) stripeWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("stripe event", "event", ev.ID, "type", ev.Type, "duplicate", dup, "payment", pay != nil)
 	w.WriteHeader(http.StatusOK)
+}
+
+// logo serves the business logo uploaded in the admin UI. It's public: it appears on invoices.
+func (p *Pay) logo(w http.ResponseWriter, r *http.Request) {
+	logo, err := p.store.GetLogo(r.Context())
+	if err != nil || logo == nil || p.cfg.Files == nil {
+		http.NotFound(w, r)
+		return
+	}
+	src, err := p.cfg.Files.Open(r.Context(), logo.StorageKey)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer src.Close()
+	w.Header().Set("Content-Type", logo.ContentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// SVGs can carry scripts; this keeps them inert if opened directly.
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	if r.URL.Query().Get("v") == logo.Version {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	_, _ = io.Copy(w, src)
 }

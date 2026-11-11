@@ -14,6 +14,7 @@ import (
 	"github.com/bbangasser/ledger/apps/api/internal/admin"
 	"github.com/bbangasser/ledger/apps/api/internal/api"
 	"github.com/bbangasser/ledger/apps/api/internal/config"
+	"github.com/bbangasser/ledger/apps/api/internal/files"
 	"github.com/bbangasser/ledger/apps/api/internal/pay"
 	"github.com/bbangasser/ledger/apps/api/internal/store"
 	"github.com/bbangasser/ledger/apps/api/internal/stripe"
@@ -23,6 +24,7 @@ import (
 func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 	st := store.New(pool)
 	st.PublicURL = cfg.PublicURL
+	fileStore := files.Disk{Dir: cfg.FilesDir}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -56,6 +58,7 @@ func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 		BusinessName:  cfg.BusinessName,
 		BusinessEmail: cfg.BusinessEmail,
 		PublicURL:     cfg.PublicURL,
+		Files:         fileStore,
 	})
 	if err != nil {
 		return nil, err
@@ -68,6 +71,7 @@ func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 		PublicURL:           cfg.PublicURL,
 		StripeWebhookSecret: cfg.StripeWebhookSecret,
 		VenmoHandle:         cfg.VenmoHandle,
+		Files:               fileStore,
 	}
 	if cfg.StripeEnabled() {
 		payCfg.Stripe = &stripe.Client{SecretKey: cfg.StripeSecretKey}

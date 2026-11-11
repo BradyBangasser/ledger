@@ -56,7 +56,7 @@
   {{end}}
   </section>
 
-  {{template "invoice_doc" dict "Invoice" $i "BusinessName" .BusinessName "BusinessEmail" .BusinessEmail "Overdue" .Overdue}}
+  {{template "invoice_doc" dict "Invoice" $i "BusinessName" .BusinessName "BusinessEmail" .BusinessEmail "LogoURL" .LogoURL "Overdue" .Overdue}}
 
   <p class="pay-foot no-print">Questions? Contact {{.BusinessName}}{{if .BusinessEmail}} at <a href="mailto:{{.BusinessEmail}}">{{.BusinessEmail}}</a>{{end}}.</p>
 </main>

@@ -1,8 +1,6 @@
 package admin
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,10 +13,7 @@ import (
 )
 
 func (a *Admin) registerBilling(m *http.ServeMux) {
-	m.Handle("GET /admin/clients", a.authed(a.listClients))
-	m.Handle("POST /admin/clients", a.authed(a.createClient))
-	m.Handle("GET /admin/clients/{client}", a.authed(a.showClient))
-	m.Handle("POST /admin/clients/{client}", a.authed(a.updateClient))
+	a.registerClients(m)
 
 	m.Handle("GET /admin/invoices", a.authed(a.listInvoices))
 	m.Handle("GET /admin/invoices/new", a.authed(a.newInvoicePage))
@@ -26,6 +21,9 @@ func (a *Admin) registerBilling(m *http.ServeMux) {
 	m.Handle("GET /admin/invoices/{invoice}", a.authed(a.showInvoice))
 	m.Handle("POST /admin/invoices/{invoice}/payments", a.authed(a.recordPayment))
 	m.Handle("POST /admin/invoices/{invoice}/void", a.authed(a.voidInvoice))
+	m.Handle("POST /admin/invoices/{invoice}/credit", a.authed(a.applyCredit))
+	m.Handle("GET /admin/invoices/{invoice}/edit", a.authed(a.editInvoicePage))
+	m.Handle("POST /admin/invoices/{invoice}/edit", a.authed(a.updateInvoice))
 }
 
 func inputMessage(err error) (string, bool) {
@@ -51,9 +49,10 @@ func capitalize(s string) string {
 
 type overviewView struct {
 	base
-	Stats    store.Overview
-	Invoices []store.Invoice
-	Payments []store.RecentPayment
+	Stats     store.Overview
+	Invoices  []store.Invoice
+	Payments  []store.RecentPayment
+	Birthdays []store.Client
 }
 
 func (a *Admin) overview(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +60,9 @@ func (a *Admin) overview(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if v.Stats, err = a.store.Overview(r.Context()); err == nil {
 		if v.Invoices, _, err = a.store.ListInvoices(r.Context(), store.InvoiceFilter{Limit: 8}); err == nil {
-			v.Payments, err = a.store.RecentPayments(r.Context(), 6)
+			if v.Payments, err = a.store.RecentPayments(r.Context(), 6); err == nil {
+				v.Birthdays, err = a.store.UpcomingBirthdays(r.Context(), 14)
+			}
 		}
 	}
 	if err != nil {
@@ -69,159 +70,6 @@ func (a *Admin) overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.render(w, http.StatusOK, "overview", v)
-}
-
-// ---- clients ----
-
-type clientForm struct {
-	AppID       string // "" for direct
-	ExternalRef string
-	Name        string
-	Email       string
-}
-
-func (f clientForm) input() store.ClientInput {
-	in := store.ClientInput{Name: f.Name}
-	if f.Email != "" {
-		in.Email = &f.Email
-	}
-	return in
-}
-
-func parseClientForm(r *http.Request) clientForm {
-	return clientForm{
-		AppID:       r.PostFormValue("app"),
-		ExternalRef: strings.TrimSpace(r.PostFormValue("external_ref")),
-		Name:        strings.TrimSpace(r.PostFormValue("name")),
-		Email:       strings.TrimSpace(r.PostFormValue("email")),
-	}
-}
-
-type clientsView struct {
-	base
-	Clients    []store.Client
-	HasMore    bool
-	NextAfter  string
-	Apps       []store.AppSummary
-	FilterApp  string
-	Query      string
-	Form       clientForm
-	OpenDialog bool
-}
-
-func (a *Admin) listClients(w http.ResponseWriter, r *http.Request) {
-	a.renderClients(w, r, http.StatusOK, clientForm{}, "")
-}
-
-func (a *Admin) renderClients(w http.ResponseWriter, r *http.Request, status int, form clientForm, errMsg string) {
-	q := r.URL.Query()
-	v := clientsView{base: a.base(r, "Clients"), FilterApp: q.Get("app"), Query: q.Get("q"), Form: form, OpenDialog: errMsg != ""}
-	var err error
-	v.Clients, v.HasMore, err = a.store.ListClients(r.Context(), store.ClientFilter{
-		AppID: v.FilterApp, Query: v.Query, StartingAfter: q.Get("after"), Limit: 50,
-	})
-	if err == nil {
-		v.Apps, err = a.store.ListApps(r.Context())
-	}
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	if v.HasMore {
-		v.NextAfter = v.Clients[len(v.Clients)-1].ID
-	}
-	v.Error = errMsg
-	a.render(w, status, "clients", v)
-}
-
-func (a *Admin) createClient(w http.ResponseWriter, r *http.Request) {
-	form := parseClientForm(r)
-	var (
-		c   store.Client
-		err error
-	)
-	if form.AppID == "" {
-		c, err = a.store.FindOrCreateDirectClient(r.Context(), form.input())
-	} else {
-		if _, err := a.store.GetApp(r.Context(), form.AppID); err != nil {
-			a.renderClients(w, r, http.StatusUnprocessableEntity, form, "Pick where this client belongs.")
-			return
-		}
-		ref := form.ExternalRef
-		if ref == "" {
-			b := make([]byte, 5)
-			_, _ = rand.Read(b)
-			ref = "admin-" + hex.EncodeToString(b)
-		}
-		if _, err := a.store.GetClientByRef(r.Context(), form.AppID, ref); err == nil {
-			a.renderClients(w, r, http.StatusUnprocessableEntity, form, fmt.Sprintf("That app already has a client with ref %q.", ref))
-			return
-		}
-		c, _, err = a.store.UpsertClient(r.Context(), form.AppID, ref, form.input())
-	}
-	if msg, ok := inputMessage(err); ok {
-		a.renderClients(w, r, http.StatusUnprocessableEntity, form, msg)
-		return
-	}
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	redirect(w, r, "/admin/clients/"+c.ID, "client-created")
-}
-
-type clientView struct {
-	base
-	Client     store.Client
-	Invoices   []store.Invoice
-	HasMore    bool
-	Form       clientForm
-	EditDialog bool
-}
-
-func (a *Admin) loadClientView(r *http.Request) (clientView, error) {
-	c, err := a.store.GetClient(r.Context(), "", r.PathValue("client"))
-	if err != nil {
-		return clientView{}, err
-	}
-	v := clientView{base: a.base(r, c.Name), Client: c, Form: clientForm{Name: c.Name}}
-	if c.Email != nil {
-		v.Form.Email = *c.Email
-	}
-	v.Invoices, v.HasMore, err = a.store.ListInvoices(r.Context(), store.InvoiceFilter{ClientID: c.ID, Limit: 100})
-	return v, err
-}
-
-func (a *Admin) showClient(w http.ResponseWriter, r *http.Request) {
-	v, err := a.loadClientView(r)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	a.render(w, http.StatusOK, "client", v)
-}
-
-func (a *Admin) updateClient(w http.ResponseWriter, r *http.Request) {
-	v, err := a.loadClientView(r)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	form := parseClientForm(r)
-	err = a.store.UpdateClient(r.Context(), v.Client.ID, form.input())
-	if errors.Is(err, store.ErrConflict) {
-		err = &store.InputError{Field: "email", Message: "another direct client already uses that email"}
-	}
-	if msg, ok := inputMessage(err); ok {
-		v.Form, v.Error, v.EditDialog = form, msg, true
-		a.render(w, http.StatusUnprocessableEntity, "client", v)
-		return
-	}
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	redirect(w, r, "/admin/clients/"+v.Client.ID, "client-saved")
 }
 
 // ---- invoices ----
@@ -293,9 +141,10 @@ type clientGroup struct {
 
 type invoiceNewView struct {
 	base
-	Groups []clientGroup
-	Form   invoiceForm
-	Blank  lineForm // template row for the line editor
+	Groups  []clientGroup
+	Form    invoiceForm
+	Blank   lineForm       // template row for the line editor
+	Editing *store.Invoice // set when editing an existing invoice
 }
 
 func (a *Admin) renderNewInvoice(w http.ResponseWriter, r *http.Request, status int, form invoiceForm, errMsg string) {
@@ -344,39 +193,16 @@ func (a *Admin) createInvoice(w http.ResponseWriter, r *http.Request) {
 		Memo:     r.PostForm.Get("memo"),
 		DueDate:  r.PostForm.Get("due_date"),
 	}
-	descs, qtys, prices := r.PostForm["line_description"], r.PostForm["line_quantity"], r.PostForm["line_price"]
-	for i := range descs {
-		l := lineForm{descs[i], at(qtys, i), at(prices, i)}
-		if strings.TrimSpace(l.Description+l.Quantity+l.Price) != "" {
-			form.Lines = append(form.Lines, l)
-		}
-	}
 	fail := func(msg string) { a.renderNewInvoice(w, r, http.StatusUnprocessableEntity, form, msg) }
-
-	in := store.InvoiceInput{Memo: &form.Memo, DueDate: &form.DueDate}
-	for n, l := range form.Lines {
-		line := store.LineInput{Description: strings.TrimSpace(l.Description), Quantity: 1}
-		if q := strings.TrimSpace(l.Quantity); q != "" {
-			n64, err := strconv.ParseInt(q, 10, 64)
-			if err != nil {
-				fail(fmt.Sprintf("Line %d: quantity must be a whole number.", n+1))
-				return
-			}
-			line.Quantity = n64
-		}
-		cents, err := money.ParseDollars(l.Price)
-		if err != nil {
-			fail(fmt.Sprintf("Line %d: enter a price like 12.50.", n+1))
-			return
-		}
-		line.UnitAmountCents = cents
-		in.Lines = append(in.Lines, line)
-	}
+	var lines []store.LineInput
+	var msg string
+	form.Lines, lines, msg = parseLines(r)
 	// Validate lines before creating a new client, so a bad form doesn't leave one behind.
-	if len(in.Lines) == 0 {
-		fail("Add at least one line item.")
+	if msg != "" {
+		fail(msg)
 		return
 	}
+	in := store.InvoiceInput{Memo: &form.Memo, DueDate: &form.DueDate, Lines: lines}
 
 	var client store.Client
 	var err error
@@ -418,6 +244,41 @@ func (a *Admin) createInvoice(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/admin/invoices/"+inv.ID, "invoice-created")
 }
 
+// parseLines reads the line editor. It returns the rows as typed (for re-rendering) and the
+// parsed lines, or a message describing the first problem.
+func parseLines(r *http.Request) ([]lineForm, []store.LineInput, string) {
+	_ = r.ParseForm()
+	var rows []lineForm
+	descs, qtys, prices := r.PostForm["line_description"], r.PostForm["line_quantity"], r.PostForm["line_price"]
+	for i := range descs {
+		l := lineForm{descs[i], at(qtys, i), at(prices, i)}
+		if strings.TrimSpace(l.Description+l.Quantity+l.Price) != "" {
+			rows = append(rows, l)
+		}
+	}
+	var lines []store.LineInput
+	for n, l := range rows {
+		line := store.LineInput{Description: strings.TrimSpace(l.Description), Quantity: 1}
+		if q := strings.TrimSpace(l.Quantity); q != "" {
+			n64, err := strconv.ParseInt(q, 10, 64)
+			if err != nil {
+				return rows, nil, fmt.Sprintf("Line %d: quantity must be a whole number.", n+1)
+			}
+			line.Quantity = n64
+		}
+		cents, err := money.ParseDollars(l.Price)
+		if err != nil {
+			return rows, nil, fmt.Sprintf("Line %d: enter a price like 12.50.", n+1)
+		}
+		line.UnitAmountCents = cents
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return rows, nil, "Add at least one line item."
+	}
+	return rows, lines, ""
+}
+
 func at(s []string, i int) string {
 	if i < len(s) {
 		return s[i]
@@ -434,8 +295,11 @@ type invoiceView struct {
 	PayURL        string
 	MailtoURL     string
 	BusinessEmail string
+	LogoURL       string
 	PayForm       paymentForm
 	PayDialog     bool
+	CreditForm    paymentForm
+	CreditDialog  bool
 }
 
 func (a *Admin) loadInvoiceView(r *http.Request) (invoiceView, error) {
@@ -450,7 +314,13 @@ func (a *Admin) loadInvoiceView(r *http.Request) (invoiceView, error) {
 		PayURL:        a.publicURL + "/pay/" + inv.PayToken,
 		BusinessEmail: a.businessEmail,
 		PayForm:       paymentForm{Method: "venmo", Amount: money.Input(inv.AmountDueCents)},
+		CreditForm:    paymentForm{Method: "credit", Amount: money.Input(inv.AmountDueCents)},
 	}
+	logo, err := a.store.GetLogo(r.Context())
+	if err != nil {
+		return v, err
+	}
+	v.LogoURL = LogoURL(logo)
 	if inv.Client.Email != nil && inv.Status == store.InvoiceOpen {
 		v.MailtoURL = mailto(*inv.Client.Email, inv, a.businessName, v.PayURL)
 	}
@@ -525,4 +395,86 @@ func (a *Admin) voidInvoice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirect(w, r, "/admin/invoices/"+v.Invoice.ID, "invoice-voided")
+}
+
+func (a *Admin) applyCredit(w http.ResponseWriter, r *http.Request) {
+	v, err := a.loadInvoiceView(r)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	form := paymentForm{Method: "credit", Amount: r.PostFormValue("amount"), Note: r.PostFormValue("reason")}
+	cents, err := money.ParseDollars(form.Amount)
+	if err != nil {
+		err = &store.InputError{Field: "amount", Message: "enter an amount like 12.50"}
+	} else {
+		_, err = a.store.ApplyCredit(r.Context(), v.Invoice.ID, cents, optional(form.Note))
+	}
+	if msg, ok := inputMessage(err); ok {
+		v.CreditForm, v.Error, v.CreditDialog = form, msg, true
+		a.render(w, http.StatusUnprocessableEntity, "invoice", v)
+		return
+	}
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/admin/invoices/"+v.Invoice.ID, "credit-applied")
+}
+
+func (a *Admin) editInvoicePage(w http.ResponseWriter, r *http.Request) {
+	inv, err := a.store.GetInvoice(r.Context(), "", r.PathValue("invoice"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if inv.Status != store.InvoiceOpen {
+		redirect(w, r, "/admin/invoices/"+inv.ID, "")
+		return
+	}
+	form := invoiceForm{ClientID: inv.Client.ID}
+	if inv.Memo != nil {
+		form.Memo = *inv.Memo
+	}
+	if inv.DueDate != nil {
+		form.DueDate = *inv.DueDate
+	}
+	for _, l := range inv.Lines {
+		form.Lines = append(form.Lines, lineForm{l.Description, strconv.FormatInt(l.Quantity, 10), money.Input(l.UnitAmountCents)})
+	}
+	a.renderEditInvoice(w, r, http.StatusOK, inv, form, "")
+}
+
+func (a *Admin) renderEditInvoice(w http.ResponseWriter, r *http.Request, status int, inv store.Invoice, form invoiceForm, errMsg string) {
+	if len(form.Lines) == 0 {
+		form.Lines = []lineForm{{}}
+	}
+	v := invoiceNewView{base: a.base(r, "Edit "+inv.Label), Form: form, Editing: &inv}
+	v.Error = errMsg
+	a.render(w, status, "invoice_new", v)
+}
+
+func (a *Admin) updateInvoice(w http.ResponseWriter, r *http.Request) {
+	inv, err := a.store.GetInvoice(r.Context(), "", r.PathValue("invoice"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	form := invoiceForm{ClientID: inv.Client.ID, Memo: r.PostFormValue("memo"), DueDate: r.PostFormValue("due_date")}
+	var lines []store.LineInput
+	var msg string
+	if form.Lines, lines, msg = parseLines(r); msg != "" {
+		a.renderEditInvoice(w, r, http.StatusUnprocessableEntity, inv, form, msg)
+		return
+	}
+	_, err = a.store.UpdateInvoice(r.Context(), inv.ID, store.InvoiceEdit{Memo: &form.Memo, DueDate: &form.DueDate, Lines: lines})
+	if msg, ok := inputMessage(err); ok {
+		a.renderEditInvoice(w, r, http.StatusUnprocessableEntity, inv, form, msg)
+		return
+	}
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	redirect(w, r, "/admin/invoices/"+inv.ID, "invoice-saved")
 }

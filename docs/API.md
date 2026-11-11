@@ -168,7 +168,7 @@ GET /v1/clients?q=smith&limit=50&starting_after={id}
 
 | Field | |
 |---|---|
-| `status` | `open` → `paid` once payments cover the total, or `open` → `void`. Paid and void are final. |
+| `status` | `open` → `paid` once payments and credits cover the total, or `open` → `void`. Paid and void are final. Open invoices can be edited in the admin UI, which sends `invoice.updated`. |
 | `amount_due_cents` | `total_cents − amount_paid_cents` while open; `0` once paid or void |
 | `label` | The invoice number to show people. Numbers are unique across all apps. |
 | `pay_url` | Ledger's hosted pay page. Send it to the client. It is secret: anyone with the link can see the invoice. |
@@ -250,6 +250,10 @@ POST /v1/invoices/{id}/payments
 | `note` | Optional, up to 1000 characters |
 | `external_ref` | Optional idempotency key, unique per invoice. A retry with the same value returns the original payment with `200`. |
 
+Payments you read back can also have `method` `card` (from Stripe) or `credit`, which means
+the admin settled part of the invoice without the client paying. A credit counts toward
+`amount_paid_cents`, and its `note` holds the reason.
+
 Returns `201` with `{ "payment": {…}, "invoice": {…} }`. Partial payments are fine. The
 invoice becomes `paid` when the total is covered. Paying a void or fully paid invoice
 returns `409`.
@@ -264,8 +268,9 @@ something happens to one of your invoices.
 | `type` | `data` | When |
 |---|---|---|
 | `invoice.created` | `{ invoice }` | An invoice was created (via the API or admin UI) |
-| `payment.created` | `{ payment, invoice }` | Any payment was recorded: card, Venmo, cash or other |
+| `payment.created` | `{ payment, invoice }` | Any payment was recorded: card, Venmo, cash, other, or a credit applied in the admin UI |
 | `invoice.paid` | `{ invoice }` | Payments now cover the total |
+| `invoice.updated` | `{ invoice }` | The invoice's lines, notes or due date were edited in the admin UI |
 | `invoice.voided` | `{ invoice }` | The invoice was voided |
 | `ping` | `{ app }` | You clicked **Send test event** in the admin UI |
 

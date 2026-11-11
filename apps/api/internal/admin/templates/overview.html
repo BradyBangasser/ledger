@@ -42,13 +42,27 @@
     {{end}}
   </section>
   <aside>
+    {{if .Birthdays}}
+    <section class="card">
+      <div class="card-head"><h2>Upcoming birthdays</h2><span class="sub">Next 2 weeks</span></div>
+      <ul class="rel-list">
+        {{range .Birthdays}}
+        <li>
+          <span class="avatar avatar-sm">{{initials .Name}}</span>
+          <div class="what"><a class="primary" href="/admin/clients/{{.ID}}">{{.Name}}</a><div class="secondary">{{day .Birthday}} · turning {{inc (.Age $.Now)}}</div></div>
+          {{icon "gift"}}
+        </li>
+        {{end}}
+      </ul>
+    </section>
+    {{end}}
     <section class="card">
       <div class="card-head"><h2>Recent payments</h2></div>
       {{if .Payments}}
       <ul class="timeline">
         {{range .Payments}}
         <li>
-          <span class="dot">{{if eq .Method "card"}}{{icon "card"}}{{else}}{{icon "cash"}}{{end}}</span>
+          <span class="dot{{if eq .Method "credit"}} dot-credit{{end}}">{{if eq .Method "card"}}{{icon "card"}}{{else if eq .Method "credit"}}{{icon "credit"}}{{else}}{{icon "cash"}}{{end}}</span>
           <div class="what">
             <div><a href="/admin/invoices/{{.InvoiceID}}">{{.InvoiceLabel}}</a> · {{.ClientName}}</div>
             <div class="secondary">{{method .Method}} · {{ago .CreatedAt}}</div>

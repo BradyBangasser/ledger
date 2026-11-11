@@ -96,6 +96,42 @@
     sync();
   }
 
+  // Uploads submit as soon as files are chosen or dropped.
+  $$("form[data-upload]").forEach((form) => {
+    const input = $("input[type=file]", form);
+    const submit = () => { if (input.files.length) { form.classList.add("busy"); form.requestSubmit(); } };
+    input.addEventListener("change", submit);
+    if (!form.classList.contains("dropzone")) return;
+    ["dragenter", "dragover"].forEach((t) => form.addEventListener(t, (e) => { e.preventDefault(); form.classList.add("over"); }));
+    ["dragleave", "drop"].forEach((t) => form.addEventListener(t, () => form.classList.remove("over")));
+    form.addEventListener("drop", (e) => { e.preventDefault(); input.files = e.dataTransfer.files; submit(); });
+  });
+
+  // Person/business toggle hides fields that don't apply.
+  $$("[data-kind-form]").forEach((form) => {
+    const sync = () => {
+      const business = $("input[name=kind]:checked", form)?.value === "business";
+      $$("[data-person-only]", form).forEach((el) => {
+        el.hidden = business;
+        $$("input", el).forEach((i) => (i.disabled = business));
+      });
+    };
+    $$("input[name=kind]", form).forEach((r) => r.addEventListener("change", sync));
+    sync();
+  });
+
+  // Relationship labels: suggest the other side for common pairs.
+  $$("[data-relation-form]").forEach((form) => {
+    const pairs = { parent: "Child", child: "Parent", employer: "Employee", employee: "Employer",
+      owner: "Business", business: "Owner", "referred by": "Referred", referred: "Referred by", client: "Provider" };
+    const label = $("[name=label]", form), reverse = $("[name=reverse]", form);
+    let touched = reverse.value !== "";
+    reverse.addEventListener("input", () => (touched = reverse.value !== ""));
+    label.addEventListener("input", () => {
+      if (!touched) reverse.value = pairs[label.value.trim().toLowerCase()] || "";
+    });
+  });
+
   // Line item editor with live totals.
   const lines = $("[data-lines]");
   if (lines) {
