@@ -371,6 +371,7 @@ func parseAppForm(r *http.Request) (appForm, store.AppInput, error) {
 
 type appsView struct {
 	base
+	Brands     []store.Brand
 	Apps       []store.AppSummary
 	Failed     map[string]int // failed webhook deliveries per app
 	Form       appForm
@@ -392,7 +393,7 @@ func (a *Admin) renderApps(w http.ResponseWriter, r *http.Request, status int, f
 		a.fail(w, r, err)
 		return
 	}
-	v := appsView{base: a.base(r, "Apps"), Apps: apps, Failed: failed, Form: form, OpenDialog: errMsg != ""}
+	v := appsView{base: a.base(r, "Apps"), Apps: apps, Failed: failed, Form: form, OpenDialog: errMsg != "", Brands: a.brandOptions(r)}
 	v.Error = errMsg
 	a.render(w, status, "apps", v)
 }
@@ -404,6 +405,10 @@ func (a *Admin) createApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	app, err := a.store.CreateApp(r.Context(), in)
+	if msg, ok := inputMessage(err); ok {
+		a.renderApps(w, r, http.StatusUnprocessableEntity, form, msg)
+		return
+	}
 	if errors.Is(err, store.ErrConflict) {
 		a.renderApps(w, r, http.StatusUnprocessableEntity, form, fmt.Sprintf("An app named %q already exists.", in.Name))
 		return
@@ -459,6 +464,19 @@ func (a *Admin) loadAppView(r *http.Request) (appView, error) {
 		v.Events, v.MoreEvents, err = a.store.ListEvents(r.Context(), store.EventFilter{AppID: id, Limit: 50})
 	}
 	return v, err
+}
+
+// AppBrandName is the profile this app's invoices come from.
+func (v appView) AppBrandName() string {
+	for _, b := range v.Brands {
+		if (v.App.BrandID == "" && b.IsDefault) || b.ID == v.App.BrandID {
+			if v.App.BrandID == "" {
+				return b.Name + " (default)"
+			}
+			return b.Name
+		}
+	}
+	return "the default profile"
 }
 
 func (a *Admin) showApp(w http.ResponseWriter, r *http.Request) {

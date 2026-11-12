@@ -130,3 +130,30 @@ func TestEmailOffShowsMailto(t *testing.T) {
 		t.Fatal("without SMTP the page should fall back to a mailto link")
 	}
 }
+
+func TestAppProfilePicker(t *testing.T) {
+	st := store.New(testdb.New(t))
+	ctx := t.Context()
+	st.EnsureDefaultBrand(ctx, "Brady Bangasser", "")
+	club, _ := st.CreateBrand(ctx, store.BrandInput{Name: "Brew Club"})
+	h := newHarness(t, st)
+
+	_, _, body := h.get("/admin/apps")
+	if !strings.Contains(body, `The default profile (Brady Bangasser)`) || !strings.Contains(body, `<option value="`+club.ID+`">Brew Club</option>`) {
+		t.Fatal("new app dialog should offer profiles")
+	}
+	_, path, body := h.post("/admin/apps", url.Values{"name": {"booz"}, "brand": {club.ID}})
+	if !strings.Contains(body, "Invoices from <a") || !strings.Contains(body, ">Brew Club</a>") {
+		t.Fatalf("app header should show its profile (%s)", path)
+	}
+	if _, _, body := h.get("/admin/apps"); !strings.Contains(body, "<td>Brew Club</td>") {
+		t.Fatal("apps list should show the profile")
+	}
+	if status, _, body := h.post("/admin/apps", url.Values{"name": {"bad"}, "brand": {"00000000-0000-0000-0000-000000000000"}}); status != 422 || !strings.Contains(body, "No business profile") {
+		t.Fatalf("unknown profile: %d", status)
+	}
+	app, _ := st.GetApp(ctx, strings.TrimPrefix(path, "/admin/apps/"))
+	if app.BrandID != club.ID {
+		t.Fatalf("app brand: %q", app.BrandID)
+	}
+}

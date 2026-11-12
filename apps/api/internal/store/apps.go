@@ -26,6 +26,7 @@ type AppSummary struct {
 	CreatedAt  time.Time
 	ActiveKeys int
 	TotalKeys  int
+	BrandName  string // the app's business profile; "" means the default profile
 }
 
 type AppInput struct {
@@ -38,10 +39,11 @@ func (s *Store) ListApps(ctx context.Context) ([]AppSummary, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT a.id, a.name, a.webhook_url, a.disabled_at, a.created_at,
 		       count(k.id) FILTER (WHERE k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now())),
-		       count(k.id)
+		       count(k.id), coalesce(b.name, '')
 		FROM apps a
 		LEFT JOIN api_keys k ON k.app_id = a.id
-		GROUP BY a.id
+		LEFT JOIN brands b ON b.id = a.brand_id
+		GROUP BY a.id, b.name
 		ORDER BY a.name`)
 	if err != nil {
 		return nil, err
@@ -50,7 +52,7 @@ func (s *Store) ListApps(ctx context.Context) ([]AppSummary, error) {
 	var out []AppSummary
 	for rows.Next() {
 		var a AppSummary
-		if err := rows.Scan(&a.ID, &a.Name, &a.WebhookURL, &a.DisabledAt, &a.CreatedAt, &a.ActiveKeys, &a.TotalKeys); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.WebhookURL, &a.DisabledAt, &a.CreatedAt, &a.ActiveKeys, &a.TotalKeys, &a.BrandName); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -72,11 +74,17 @@ func (s *Store) GetApp(ctx context.Context, id string) (App, error) {
 
 func (s *Store) CreateApp(ctx context.Context, in AppInput) (App, error) {
 	var a App
+	if in.BrandID != "" && !validID(in.BrandID) {
+		return a, invalid("brand_id", "no business profile with that id")
+	}
 	err := s.pool.QueryRow(ctx, `
-		INSERT INTO apps (name, webhook_url, webhook_secret) VALUES ($1, $2, $3)
-		RETURNING id, name, webhook_url, webhook_secret, disabled_at, created_at`,
-		in.Name, in.WebhookURL, apikey.GenerateWebhookSecret()).
-		Scan(&a.ID, &a.Name, &a.WebhookURL, &a.WebhookSecret, &a.DisabledAt, &a.CreatedAt)
+		INSERT INTO apps (name, webhook_url, webhook_secret, brand_id) VALUES ($1, $2, $3, $4::uuid)
+		RETURNING id, name, webhook_url, webhook_secret, disabled_at, created_at, coalesce(brand_id::text, '')`,
+		in.Name, in.WebhookURL, apikey.GenerateWebhookSecret(), nullable(in.BrandID)).
+		Scan(&a.ID, &a.Name, &a.WebhookURL, &a.WebhookSecret, &a.DisabledAt, &a.CreatedAt, &a.BrandID)
+	if isFKViolation(err) {
+		return a, invalid("brand_id", "no business profile with that id")
+	}
 	if err = mapErr(err); err != nil {
 		return a, err
 	}

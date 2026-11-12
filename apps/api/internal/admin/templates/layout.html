@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex">
 <title>{{.Title}} · Ledger</title>
 <link rel="icon" href="{{asset "logo.svg"}}" type="image/svg+xml">
+<link rel="icon" href="{{asset "logo-dark.svg"}}" type="image/svg+xml" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="{{asset "base.css"}}">
 <link rel="stylesheet" href="{{asset "admin.css"}}">
 <script src="{{asset "admin.js"}}" defer></script>
@@ -14,7 +15,7 @@
 {{if .LoggedIn}}
 <div class="shell">
   <aside class="sidebar">
-    <a class="brand" href="/admin/"><img class="brand-mark" src="{{asset "logo.svg"}}" alt=""><span>Ledger</span></a>
+    <a class="brand" href="/admin/"><picture><source srcset="{{asset "logo-dark.svg"}}" media="(prefers-color-scheme: dark)"><img class="brand-mark" src="{{asset "logo.svg"}}" alt=""></picture><span>Ledger</span></a>
     <nav class="nav" aria-label="Main">
       <a href="/admin/"{{if eq .Path "/admin/"}} aria-current="page"{{end}}>{{icon "home"}}<span>Overview</span></a>
       <a href="/admin/invoices"{{if hasPrefix .Path "/admin/invoices"}} aria-current="page"{{end}}>{{icon "invoice"}}<span>Invoices</span></a>

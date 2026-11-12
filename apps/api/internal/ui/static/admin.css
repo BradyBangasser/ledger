@@ -9,7 +9,8 @@
 }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; color: var(--text); font-weight: 650; font-size: 15px; }
 .brand:hover { text-decoration: none; }
-.brand-mark { display: block; width: 28px; height: 28px; border-radius: 7px; flex: none; }
+.brand-mark { display: block; width: 30px; height: 30px; flex: none; }
+.brand picture { display: contents; }
 .nav { display: grid; gap: 2px; }
 .nav a {
   display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px;

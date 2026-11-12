@@ -7,11 +7,12 @@
 <section class="card">
   {{if .Apps}}
   <div class="table-wrap"><table class="table">
-    <thead><tr><th>App</th><th>API keys</th><th>Webhooks</th><th>Status</th><th>Created</th></tr></thead>
+    <thead><tr><th>App</th><th>Invoices from</th><th>API keys</th><th>Webhooks</th><th>Status</th><th>Created</th></tr></thead>
     <tbody>
     {{range .Apps}}{{$id := .ID}}
       <tr data-href="/admin/apps/{{.ID}}"{{if .DisabledAt}} class="dim"{{end}}>
         <td><a class="primary" href="/admin/apps/{{.ID}}">{{.Name}}</a><div class="secondary mono">{{if .WebhookURL}}{{.WebhookURL}}{{else}}No webhook URL{{end}}</div></td>
+        <td>{{if .BrandName}}{{.BrandName}}{{else}}<span class="faint">Default profile</span>{{end}}</td>
         <td>{{.ActiveKeys}} active{{if ne .ActiveKeys .TotalKeys}} <span class="faint">of {{.TotalKeys}}</span>{{end}}</td>
         <td>{{with index $.Failed $id}}<a class="badge badge-failed" href="/admin/webhooks?app={{$id}}&status=failed">{{.}} failed webhook{{if gt . 1}}s{{end}}</a>{{else}}<span class="faint">—</span>{{end}}</td>
         <td>{{if .DisabledAt}}<span class="badge badge-disabled">Disabled</span>{{else}}<span class="badge badge-enabled">Enabled</span>{{end}}</td>
@@ -41,6 +42,12 @@
       <div class="field"><label for="webhook_url">Webhook URL <span class="help">optional</span></label>
         <input type="url" id="webhook_url" name="webhook_url" value="{{.Form.WebhookURL}}" placeholder="https://example.com/ledger/webhook">
         <span class="help">Where ledger sends events like invoice.paid.</span></div>
+      <div class="field"><label for="brand">Invoices from</label>
+        <select id="brand" name="brand">
+          <option value="">The default profile{{range .Brands}}{{if .IsDefault}} ({{.Name}}){{end}}{{end}}</option>
+          {{range .Brands}}{{if not .IsDefault}}<option value="{{.ID}}"{{if eq .ID $.Form.BrandID}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}
+        </select>
+        <span class="help">The business name, contact details and logo on this app's invoices. <a href="/admin/settings">Manage profiles</a></span></div>
     </div>
     <div class="dialog-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">Create app</button></div>
   </form>

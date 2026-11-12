@@ -3,7 +3,7 @@
 <div class="page-head">
   <div>
     <h1>{{$app.Name}} {{if $app.DisabledAt}}<span class="badge badge-disabled">Disabled</span>{{else}}<span class="badge badge-enabled">Enabled</span>{{end}}</h1>
-    <p class="sub"><a href="/admin/invoices?app={{$app.ID}}">Invoices</a> · <a href="/admin/clients?app={{$app.ID}}">Clients</a> · <span class="mono faint">{{$app.ID}}</span></p>
+    <p class="sub">Invoices from <a href="/admin/apps/{{$app.ID}}?tab=settings#brand">{{$.AppBrandName}}</a> · <a href="/admin/invoices?app={{$app.ID}}">Invoices</a> · <a href="/admin/clients?app={{$app.ID}}">Clients</a> · <span class="mono faint">{{$app.ID}}</span></p>
   </div>
 </div>
 
@@ -121,8 +121,8 @@
         {{if .Brands}}
         <div class="field"><label for="brand">Invoices from</label>
           <select id="brand" name="brand">
-            <option value="">The default profile</option>
-            {{range .Brands}}<option value="{{.ID}}"{{if eq .ID $.Settings.BrandID}} selected{{end}}>{{.Name}}{{if .IsDefault}} (default){{end}}</option>{{end}}
+            <option value="">The default profile{{range .Brands}}{{if .IsDefault}} ({{.Name}}){{end}}{{end}}</option>
+            {{range .Brands}}{{if not .IsDefault}}<option value="{{.ID}}"{{if eq .ID $.Settings.BrandID}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}
           </select>
           <span class="help">The business profile on this app's new invoices, unless the app picks one with <code class="inline">brand_id</code>. <a href="/admin/settings">Manage profiles</a></span></div>
         {{end}}
