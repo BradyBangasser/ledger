@@ -11,9 +11,9 @@
   --text-2: #5c5c66;
   --text-3: #8e8e99;
 
-  --accent: #4f46e5;
-  --accent-hover: #4338ca;
-  --accent-soft: #eef0ff;
+  --accent: #1f74e8;
+  --accent-hover: #155fc4;
+  --accent-soft: #e9f2ff;
   --accent-text: #ffffff;
 
   --green: #15803d;   --green-soft: #e8f7ee;
@@ -39,10 +39,10 @@
     --text-2: #a3a3ad;
     --text-3: #75757f;
 
-    --accent: #8b8cf8;
-    --accent-hover: #a5a6fb;
-    --accent-soft: rgba(139, 140, 248, .13);
-    --accent-text: #0c0c0e;
+    --accent: #2f8bff;
+    --accent-hover: #5aa3ff;
+    --accent-soft: rgba(47, 139, 255, .14);
+    --accent-text: #fff;
 
     --green: #4ade80;   --green-soft: rgba(74, 222, 128, .11);
     --red: #f87171;     --red-soft: rgba(248, 113, 113, .11);
@@ -169,21 +169,18 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16
   --zebra: #f6f7f9;
 }
 @media (prefers-color-scheme: dark) { .doc { --zebra: #1a1a1e; } }
+.doc-body { position: relative; isolation: isolate; }
 .doc-watermark {
-  position: absolute; z-index: -1; left: 50%; top: 52%; width: 62%; max-height: 60%;
-  transform: translate(-50%, -50%) rotate(-12deg); object-fit: contain;
-  opacity: .045; pointer-events: none; user-select: none;
+  position: absolute; z-index: -1; inset: 8% 10%;
+  background: no-repeat center / contain; opacity: .05; pointer-events: none;
 }
-.doc-stamp {
-  position: absolute; z-index: -1; top: 38%; left: 50%; transform: translate(-50%, -50%) rotate(-14deg);
-  padding: 6px 28px; border: 5px solid currentColor; border-radius: 14px;
-  font-size: 84px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; line-height: 1.1;
-  opacity: .12; pointer-events: none; user-select: none;
-}
-.doc-stamp-paid { color: var(--green); }
-.doc-stamp-void { color: var(--red); }
+.doc-stamp { flex: 0 0 150px; align-self: center; height: 64px; background: no-repeat center / contain; }
+.doc-stamp-paid { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 150 64'%3E%3Cg transform='rotate(-9 75 32)' fill='none' stroke='%2315803d' opacity='.45'%3E%3Crect x='10' y='10' width='130' height='44' rx='9' stroke-width='3.5'/%3E%3Ctext x='75' y='42' text-anchor='middle' font-family='Helvetica,Arial,sans-serif' font-size='27' font-weight='800' letter-spacing='4' fill='%2315803d' stroke='none'%3EPAID%3C/text%3E%3C/g%3E%3C/svg%3E"); }
+.doc-stamp-void { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 150 64'%3E%3Cg transform='rotate(-9 75 32)' fill='none' stroke='%23c42b1c' opacity='.45'%3E%3Crect x='10' y='10' width='130' height='44' rx='9' stroke-width='3.5'/%3E%3Ctext x='75' y='42' text-anchor='middle' font-family='Helvetica,Arial,sans-serif' font-size='27' font-weight='800' letter-spacing='4' fill='%23c42b1c' stroke='none'%3EVOID%3C/text%3E%3C/g%3E%3C/svg%3E"); }
 .doc .muted { color: var(--text-2); }
 .doc-head { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; }
+.doc-head .doc-brand { flex: 1 1 0; min-width: 0; }
+.doc-head .doc-title { flex: 1 1 0; }
 .doc-logo { display: block; max-height: 44px; max-width: 200px; object-fit: contain; margin-bottom: 10px; }
 .doc-from { font-size: 14px; font-weight: 600; }
 .doc-from-sub { color: var(--text-2); }
@@ -228,7 +225,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16
   .doc-title { text-align: left; }
   .doc-bottom { flex-direction: column-reverse; }
   .doc-totals { width: 100%; }
-  .doc-stamp { font-size: 52px; }
+  .doc-stamp { display: none; }
 }
 
 /* Zero page margins stop Chrome printing its header and footer, which would include the secret
@@ -239,10 +236,11 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16
     color-scheme: light; --bg: #fff; --surface: #fff; --surface-2: #fff; --text: #111; --text-2: #555; --text-3: #777;
     --border: #e2e2e2; --border-strong: #bdbdbd; --red: #b42318; --green: #15803d; --green-soft: #e8f7ee; --red-soft: #fdeeec;
   }
-  body { background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* No print-color-adjust here: the print dialog's "Background graphics" option decides
+     whether the watermark, stamp, row shading and badges print. */
+  body { background: #fff; }
   .no-print { display: none !important; }
   .doc { border: 0; box-shadow: none; padding: 0; border-radius: 0; font-size: 9.5pt; overflow: visible; --zebra: #f3f4f6; }
-  .doc-stamp { font-size: 64pt; }
   .doc-qr .qr { width: 0.95in; height: 0.95in; }
   .doc-from { font-size: 10.5pt; }
   .doc-title h1 { font-size: 15pt; }

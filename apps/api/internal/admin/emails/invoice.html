@@ -1,0 +1,38 @@
+{{$i := .Invoice}}{{$b := $i.Brand}}<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{$i.Label}}</title></head>
+<body style="margin:0;padding:0;background:#f4f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#17171a;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f5f7;padding:32px 12px;">
+<tr><td align="center">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;border:1px solid #e6e6e9;">
+    <tr><td style="padding:28px 32px 8px;">
+      {{if $b.LogoURL}}<img src="{{$b.LogoURL}}" alt="{{$b.Name}}" height="44" style="display:block;height:44px;max-width:200px;margin-bottom:12px;border:0;">{{end}}
+      <div style="font-size:15px;font-weight:600;">{{$b.Name}}</div>
+    </td></tr>
+    <tr><td style="padding:12px 32px 4px;font-size:15px;line-height:1.55;">
+      {{range .Paragraphs}}<p style="margin:0 0 14px;white-space:pre-line;">{{.}}</p>{{end}}
+    </td></tr>
+    <tr><td style="padding:4px 32px 8px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f7f9;border-radius:10px;">
+        <tr><td style="padding:16px 18px;font-size:13px;color:#5c5c66;">Invoice {{$i.Label}}{{if gt $i.Revision 1}} · Rev {{$i.Revision}}{{end}}{{if $i.DueDate}}<br>Due {{day $i.DueDate}}{{end}}</td>
+          <td align="right" style="padding:16px 18px;">
+            {{if eq (print $i.Status) "open"}}<div style="font-size:12px;color:#5c5c66;">Amount due</div><div style="font-size:22px;font-weight:700;">{{usd $i.AmountDueCents}}</div>
+            {{else if eq (print $i.Status) "paid"}}<div style="font-size:16px;font-weight:700;color:#15803d;">Paid {{usd $i.TotalCents}}</div>
+            {{else}}<div style="font-size:16px;font-weight:700;color:#8e8e99;">Canceled</div>{{end}}
+          </td></tr>
+      </table>
+    </td></tr>
+    <tr><td align="center" style="padding:18px 32px 28px;">
+      <a href="{{.LinkURL}}" style="display:inline-block;background:#1f74e8;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 22px;border-radius:9px;">{{.Button}}</a>
+    </td></tr>
+  </table>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;">
+    <tr><td style="padding:16px 32px;font-size:12px;color:#8e8e99;text-align:center;line-height:1.5;">
+      {{$b.Name}}{{with $b.Email}} · {{.}}{{end}}{{with $b.Phone}} · {{.}}{{end}}{{with $b.Website}} · {{.}}{{end}}
+    </td></tr>
+  </table>
+</td></tr>
+</table>
+<img src="{{.PixelURL}}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0;">
+</body>
+</html>

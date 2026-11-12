@@ -17,13 +17,13 @@ func TestBrands(t *testing.T) {
 
 	// First run: the default profile comes from config and adopts a logo uploaded earlier.
 	pool.Exec(ctx, `INSERT INTO settings (key, value) VALUES ('logo', '{"storage_key":"branding/old","content_type":"image/png","version":"v1"}')`)
-	if err := st.EnsureDefaultBrand(ctx, "Brady Bangasser", "brady@bangasser.dev"); err != nil {
-		t.Fatal(err)
+	if id, hasLogo, err := st.EnsureDefaultBrand(ctx, "Brady Bangasser", "brady@bangasser.dev"); err != nil || id == "" || !hasLogo {
+		t.Fatalf("ensure default: %q %v %v", id, hasLogo, err)
 	}
 	st.EnsureDefaultBrand(ctx, "Someone Else", "") // no-op once a default exists
 	brands, _ := st.ListBrands(ctx)
 	if len(brands) != 1 || brands[0].Name != "Brady Bangasser" || !brands[0].IsDefault || brands[0].LogoKey != "branding/old" ||
-		brands[0].LogoURL != "https://invoices.bangasser.dev/branding/"+brands[0].ID+"/logo?v=v1" {
+		brands[0].LogoURL != "https://invoices.bangasser.dev/branding/old" {
 		t.Fatalf("default brand: %+v", brands)
 	}
 	if logo, _ := st.GetLogo(ctx); logo != nil {
@@ -104,5 +104,39 @@ func TestLongCodes(t *testing.T) {
 	inv, _, _ := st.CreateInvoice(ctx, "", store.InvoiceInput{ClientID: c.ID, Lines: []store.LineInput{{Description: "x", Quantity: 1, UnitAmountCents: 1}}})
 	if len(inv.Code) != 12 || len(inv.Label) != len("INV-XXXX-XXXX-XXXX") {
 		t.Fatalf("code %q label %q", inv.Code, inv.Label)
+	}
+}
+
+func TestSenderIsFrozen(t *testing.T) {
+	st := store.New(testdb.New(t))
+	ctx := t.Context()
+	id, _, _ := st.EnsureDefaultBrand(ctx, "Brady Bangasser", "old@bangasser.dev")
+	c, _ := st.FindOrCreateDirectClient(ctx, store.ClientInput{Name: "X"})
+	lines := []store.LineInput{{Description: "x", Quantity: 1, UnitAmountCents: 100}}
+	inv, _, _ := st.CreateInvoice(ctx, "", store.InvoiceInput{ClientID: c.ID, Lines: lines})
+
+	st.UpdateBrand(ctx, id, store.BrandInput{Name: "Bangasser LLC", Email: ptr("new@bangasser.dev")})
+	st.SetBrandLogo(ctx, id, "branding/"+id+"/newlogo", "image/png", "2")
+	got, _ := st.GetInvoice(ctx, "", inv.ID)
+	if got.Brand.Name != "Brady Bangasser" || *got.Brand.Email != "old@bangasser.dev" || got.Brand.LogoURL != "" {
+		t.Fatalf("issued invoice changed with the profile: %+v", got.Brand)
+	}
+	// An ordinary edit keeps the frozen details; refreshing picks up the profile's current ones.
+	got, _ = st.UpdateInvoice(ctx, "", inv.ID, store.InvoiceEdit{Lines: lines})
+	if got.Brand.Name != "Brady Bangasser" {
+		t.Fatal("edit should not refresh the sender")
+	}
+	got, _ = st.UpdateInvoice(ctx, "", inv.ID, store.InvoiceEdit{Lines: lines, RefreshSender: true})
+	if got.Brand.Name != "Bangasser LLC" || *got.Brand.Email != "new@bangasser.dev" || got.Brand.LogoURL != "/branding/"+id+"/newlogo" {
+		t.Fatalf("refresh: %+v", got.Brand)
+	}
+	events, _, _ := st.ListEvents(ctx, store.EventFilter{InvoiceID: inv.ID, Category: "invoice"})
+	if !strings.Contains(events[0].Summary, "sender details refreshed") {
+		t.Fatalf("summary: %q", events[0].Summary)
+	}
+	// New invoices get the current details.
+	fresh, _, _ := st.CreateInvoice(ctx, "", store.InvoiceInput{ClientID: c.ID, Lines: lines})
+	if fresh.Brand.Name != "Bangasser LLC" {
+		t.Fatal("new invoice should use current profile")
 	}
 }

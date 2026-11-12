@@ -4,9 +4,9 @@
 */}}
 {{define "invoice_doc"}}{{$i := .Invoice}}{{$b := $i.Brand}}{{$open := eq (print $i.Status) "open"}}
 <article class="doc">
-  {{if $b.LogoURL}}<img class="doc-watermark" src="{{$b.LogoURL}}" alt="" aria-hidden="true">{{end}}
-  {{if eq (print $i.Status) "paid"}}<div class="doc-stamp doc-stamp-paid" aria-hidden="true">Paid</div>
-  {{else if eq (print $i.Status) "void"}}<div class="doc-stamp doc-stamp-void" aria-hidden="true">Void</div>{{end}}
+  {{/* Decorations are CSS backgrounds so the print dialog's "Background graphics" option
+       controls them. The stamp has its own slot in the header and the watermark sits behind
+       the body, so they never overlap each other. */}}
   <header class="doc-head">
     <div class="doc-brand">
       {{if $b.LogoURL}}<img class="doc-logo" src="{{$b.LogoURL}}" alt="{{$b.Name}}">{{end}}
@@ -18,6 +18,7 @@
         {{with $b.Website}}<div>{{.}}</div>{{end}}
       </div>
     </div>
+    <div class="doc-stamp{{if eq (print $i.Status) "paid"}} doc-stamp-paid{{else if eq (print $i.Status) "void"}} doc-stamp-void{{end}}" aria-hidden="true"></div>
     <div class="doc-title">
       <h1>Invoice</h1>
       <div class="doc-number">{{$i.Label}}{{if gt $i.Revision 1}} · Rev {{$i.Revision}}{{end}}</div>
@@ -27,6 +28,8 @@
     </div>
   </header>
 
+  <div class="doc-body">
+  {{if $b.LogoURL}}<div class="doc-watermark" style="background-image: url('{{$b.LogoURL}}')" aria-hidden="true"></div>{{end}}
   <dl class="doc-meta">
     <div><dt>Billed to</dt><dd>{{$i.Client.Name}}</dd></div>
     <div><dt>Issued</dt><dd>{{day $i.CreatedAt}}</dd></div>
@@ -83,5 +86,6 @@
     <p class="doc-notes">{{$i.Memo}}</p>
   </section>
   {{end}}
+  </div>
 </article>
 {{end}}

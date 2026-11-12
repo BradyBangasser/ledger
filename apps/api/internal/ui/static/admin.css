@@ -9,11 +9,7 @@
 }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; color: var(--text); font-weight: 650; font-size: 15px; }
 .brand:hover { text-decoration: none; }
-.brand-mark {
-  display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px;
-  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 60%, #000));
-  color: #fff; font-weight: 700; font-size: 14px;
-}
+.brand-mark { display: block; width: 28px; height: 28px; border-radius: 7px; flex: none; }
 .nav { display: grid; gap: 2px; }
 .nav a {
   display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px;
@@ -342,3 +338,6 @@ label.btn input[hidden] { display: none; }
 .brand-list .row-actions { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .brand-list .row-actions form { margin: 0; }
 .check { display: flex; gap: 8px; align-items: center; font-weight: 400; }
+
+.timeline .dot-mail { background: var(--blue-soft); color: var(--blue); }
+.email-status { flex: none; }

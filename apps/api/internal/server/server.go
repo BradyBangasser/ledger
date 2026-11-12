@@ -2,6 +2,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -16,6 +17,7 @@ import (
 	"github.com/bbangasser/ledger/apps/api/internal/api"
 	"github.com/bbangasser/ledger/apps/api/internal/config"
 	"github.com/bbangasser/ledger/apps/api/internal/files"
+	ledgermail "github.com/bbangasser/ledger/apps/api/internal/mail"
 	"github.com/bbangasser/ledger/apps/api/internal/pay"
 	"github.com/bbangasser/ledger/apps/api/internal/store"
 	"github.com/bbangasser/ledger/apps/api/internal/stripe"
@@ -25,10 +27,19 @@ import (
 func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 	st := store.New(pool)
 	st.PublicURL = cfg.PublicURL
-	if err := st.EnsureDefaultBrand(context.Background(), cfg.BusinessName, cfg.BusinessEmail); err != nil {
-		return nil, fmt.Errorf("create default business profile: %w", err)
-	}
 	fileStore := files.Disk{Dir: cfg.FilesDir}
+	if id, hasLogo, err := st.EnsureDefaultBrand(context.Background(), cfg.BusinessName, cfg.BusinessEmail); err != nil {
+		return nil, fmt.Errorf("create default business profile: %w", err)
+	} else if id != "" && !hasLogo {
+		// New install: start the default profile with the site logo.
+		key := files.NewKey("branding/" + id)
+		if err := fileStore.Put(context.Background(), key, bytes.NewReader(ui.Logo())); err != nil {
+			return nil, err
+		}
+		if _, err := st.SetBrandLogo(context.Background(), id, key, "image/svg+xml", "1"); err != nil {
+			return nil, err
+		}
+	}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +66,12 @@ func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 	if cfg.AdminPassword == "" {
 		slog.Warn("ADMIN_PASSWORD is not set; the admin UI is disabled")
 	}
+	var mailer ledgermail.Sender
+	if cfg.EmailEnabled() {
+		mailer = ledgermail.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword}
+	} else {
+		slog.Info("email is off: set SMTP_HOST and MAIL_FROM to send invoices from ledger")
+	}
 	adm, err := admin.New(st, admin.Config{
 		Password:      cfg.AdminPassword,
 		SessionKey:    sessionKey,
@@ -63,6 +80,8 @@ func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 		BusinessEmail: cfg.BusinessEmail,
 		PublicURL:     cfg.PublicURL,
 		Files:         fileStore,
+		Mailer:        mailer,
+		MailFrom:      cfg.MailFrom,
 	})
 	if err != nil {
 		return nil, err

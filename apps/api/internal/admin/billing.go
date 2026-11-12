@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/bbangasser/ledger/apps/api/internal/money"
 	"github.com/bbangasser/ledger/apps/api/internal/store"
@@ -22,6 +23,7 @@ func (a *Admin) registerBilling(m *http.ServeMux) {
 	m.Handle("POST /admin/invoices/{invoice}/payments", a.authed(a.recordPayment))
 	m.Handle("POST /admin/invoices/{invoice}/void", a.authed(a.voidInvoice))
 	m.Handle("POST /admin/invoices/{invoice}/credit", a.authed(a.applyCredit))
+	m.Handle("POST /admin/invoices/{invoice}/email", a.authed(a.sendInvoiceEmail))
 	m.Handle("GET /admin/invoices/{invoice}/edit", a.authed(a.editInvoicePage))
 	m.Handle("POST /admin/invoices/{invoice}/edit", a.authed(a.updateInvoice))
 }
@@ -295,6 +297,12 @@ type invoiceView struct {
 	base
 	Events       []store.Event
 	MoreEvents   bool
+	Emails       []store.InvoiceEmail
+	EmailEnabled bool
+	EmailForm    emailForm
+	EmailDialog  bool
+	Views        int
+	LastViewed   *time.Time
 	Invoice      store.Invoice
 	Overdue      bool
 	PayURL       string
@@ -318,10 +326,17 @@ func (a *Admin) loadInvoiceView(r *http.Request) (invoiceView, error) {
 		PayForm:    paymentForm{Method: "venmo", Amount: money.Input(inv.AmountDueCents)},
 		CreditForm: paymentForm{Method: "credit", Amount: money.Input(inv.AmountDueCents)},
 	}
-	v.Events, v.MoreEvents, err = a.store.ListEvents(r.Context(), store.EventFilter{InvoiceID: inv.ID, Limit: 30})
-	if err != nil {
+	if v.Events, v.MoreEvents, err = a.store.ListEvents(r.Context(), store.EventFilter{InvoiceID: inv.ID, Limit: 50}); err != nil {
 		return v, err
 	}
+	if v.Emails, err = a.store.ListInvoiceEmails(r.Context(), inv.ID); err != nil {
+		return v, err
+	}
+	if v.Views, v.LastViewed, err = a.store.InvoiceViews(r.Context(), inv.ID); err != nil {
+		return v, err
+	}
+	v.EmailEnabled = a.mailer != nil
+	v.EmailForm = defaultEmail(inv)
 	if inv.Client.Email != nil && inv.Status == store.InvoiceOpen {
 		v.MailtoURL = mailto(*inv.Client.Email, inv, inv.Brand.Name, v.PayURL)
 	}
@@ -468,7 +483,7 @@ func (a *Admin) updateInvoice(w http.ResponseWriter, r *http.Request) {
 		a.renderEditInvoice(w, r, http.StatusUnprocessableEntity, inv, form, msg)
 		return
 	}
-	edit := store.InvoiceEdit{Memo: &form.Memo, DueDate: &form.DueDate, Lines: lines}
+	edit := store.InvoiceEdit{Memo: &form.Memo, DueDate: &form.DueDate, Lines: lines, RefreshSender: r.PostFormValue("refresh_sender") != ""}
 	if form.BrandID != "" {
 		edit.BrandID = &form.BrandID
 	}

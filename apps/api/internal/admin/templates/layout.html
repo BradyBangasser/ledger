@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>{{.Title}} · Ledger</title>
+<link rel="icon" href="{{asset "logo.svg"}}" type="image/svg+xml">
 <link rel="stylesheet" href="{{asset "base.css"}}">
 <link rel="stylesheet" href="{{asset "admin.css"}}">
 <script src="{{asset "admin.js"}}" defer></script>
@@ -13,7 +14,7 @@
 {{if .LoggedIn}}
 <div class="shell">
   <aside class="sidebar">
-    <a class="brand" href="/admin/"><span class="brand-mark">L</span><span>Ledger</span></a>
+    <a class="brand" href="/admin/"><img class="brand-mark" src="{{asset "logo.svg"}}" alt=""><span>Ledger</span></a>
     <nav class="nav" aria-label="Main">
       <a href="/admin/"{{if eq .Path "/admin/"}} aria-current="page"{{end}}>{{icon "home"}}<span>Overview</span></a>
       <a href="/admin/invoices"{{if hasPrefix .Path "/admin/invoices"}} aria-current="page"{{end}}>{{icon "invoice"}}<span>Invoices</span></a>
@@ -125,8 +126,8 @@
 {{define "event_list"}}
 <ul class="events">
   {{range .Events}}{{$cat := .Category}}
-  <li class="event event-{{$cat}}{{if eq .Action "admin.login_failed" "payment.refund_due" "webhook.failed"}} event-alert{{end}}">
-    <span class="event-icon">{{if eq $cat "payment"}}{{if eq .Action "credit.applied"}}{{icon "credit"}}{{else}}{{icon "cash"}}{{end}}{{else if eq $cat "invoice"}}{{if eq .Action "invoice.viewed"}}{{icon "eye"}}{{else}}{{icon "invoice"}}{{end}}{{else if eq $cat "client"}}{{icon "user"}}{{else if eq $cat "app"}}{{icon "key"}}{{else if eq $cat "security"}}{{icon "shield"}}{{else}}{{icon "settings"}}{{end}}</span>
+  <li class="event event-{{$cat}}{{if eq .Action "admin.login_failed" "payment.refund_due" "webhook.failed" "email.failed"}} event-alert{{end}}">
+    <span class="event-icon">{{if eq $cat "payment"}}{{if eq .Action "credit.applied"}}{{icon "credit"}}{{else}}{{icon "cash"}}{{end}}{{else if eq $cat "invoice"}}{{if eq .Action "invoice.viewed" "email.opened"}}{{icon "eye"}}{{else if hasPrefix .Action "email."}}{{icon "mail"}}{{else}}{{icon "invoice"}}{{end}}{{else if eq $cat "client"}}{{icon "user"}}{{else if eq $cat "app"}}{{icon "key"}}{{else if eq $cat "security"}}{{icon "shield"}}{{else}}{{icon "settings"}}{{end}}</span>
     <div class="event-body">
       <div class="event-summary">{{.Summary}}</div>
       <div class="event-meta">

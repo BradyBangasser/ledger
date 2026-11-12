@@ -76,6 +76,10 @@
             {{range .Brands}}<option value="{{.ID}}"{{if eq .ID $.Form.BrandID}} selected{{end}}>{{.Name}}{{if .IsDefault}} (default){{end}}</option>{{end}}
           </select>
           <span class="help">The business name, contact details and logo shown on the invoice. <a href="/admin/settings">Manage profiles</a></span></div>
+        {{with .Editing}}
+        <label class="check" style="margin: -6px 0 16px"><input type="checkbox" name="refresh_sender" value="1">
+          <span>Use the profile's current details <span class="help">This invoice shows the sender details it was issued with. Tick this to pick up changes made to the profile since.</span></span></label>
+        {{end}}
         {{end}}
         <div class="field" style="max-width: 220px"><label for="due_date">Due date <span class="help">optional</span></label>
           <input type="date" id="due_date" name="due_date" value="{{.Form.DueDate}}"></div>

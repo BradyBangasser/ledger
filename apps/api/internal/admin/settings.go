@@ -131,31 +131,19 @@ func (a *Admin) saveBrand(w http.ResponseWriter, r *http.Request) {
 			a.fail(w, r, err)
 			return
 		}
-		prev, err := a.store.SetBrandLogo(r.Context(), form.ID, key, logoType, strconv.FormatInt(time.Now().UnixNano(), 36))
-		if err != nil {
+		// Old logo files are kept: invoices issued with them still show them.
+		if _, err := a.store.SetBrandLogo(r.Context(), form.ID, key, logoType, strconv.FormatInt(time.Now().UnixNano(), 36)); err != nil {
 			_ = a.files.Delete(r.Context(), key)
 			a.fail(w, r, err)
 			return
 		}
-		a.deleteStored(r, prev)
 	case r.FormValue("remove_logo") != "":
-		prev, err := a.store.SetBrandLogo(r.Context(), form.ID, "", "", "")
-		if err != nil {
+		if _, err := a.store.SetBrandLogo(r.Context(), form.ID, "", "", ""); err != nil {
 			a.fail(w, r, err)
 			return
 		}
-		a.deleteStored(r, prev)
 	}
 	redirect(w, r, "/admin/settings", "brand-saved")
-}
-
-func (a *Admin) deleteStored(r *http.Request, key string) {
-	if key == "" {
-		return
-	}
-	if err := a.files.Delete(r.Context(), key); err != nil {
-		slog.Warn("delete stored file", "key", key, "err", err)
-	}
 }
 
 func (a *Admin) makeDefaultBrand(w http.ResponseWriter, r *http.Request) {
@@ -167,7 +155,7 @@ func (a *Admin) makeDefaultBrand(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Admin) deleteBrand(w http.ResponseWriter, r *http.Request) {
-	key, err := a.store.DeleteBrand(r.Context(), r.PathValue("brand"))
+	_, err := a.store.DeleteBrand(r.Context(), r.PathValue("brand"))
 	if msg, ok := inputMessage(err); ok {
 		brands, lerr := a.store.ListBrands(r.Context())
 		if lerr != nil {
@@ -186,7 +174,6 @@ func (a *Admin) deleteBrand(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	a.deleteStored(r, key)
 	redirect(w, r, "/admin/settings", "brand-deleted")
 }
 

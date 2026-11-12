@@ -163,3 +163,9 @@ var icons = map[string]string{
 	"shield":   `<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>`,
 	"edit":     `<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>`,
 }
+
+// Logo returns the site logo (SVG), also used as the default invoice logo on new installs.
+func Logo() []byte {
+	b, _ := static.ReadFile("static/logo.svg")
+	return b
+}

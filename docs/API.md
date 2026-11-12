@@ -176,7 +176,7 @@ GET /v1/clients?q=smith&limit=50&starting_after={id}
 | `amount_due_cents` | `total_cents − amount_paid_cents` while open; `0` once paid or void |
 | `label` | The invoice ID to show people, e.g. `INV-7KQ4-9XWM-2HD4`. Built from a random `code` so it doesn't reveal how many invoices exist; unique across all apps. It's also what clients put in their Venmo note. `number` is an internal sequence; don't show it. |
 | `revision` | Starts at 1 and goes up every time the invoice is edited. |
-| `brand` | The business profile the invoice is from: the name, contact details and logo shown on it. See [Business profiles](#business-profiles). |
+| `brand` | Who the invoice is from: the name, contact details and logo shown on it. These are **frozen when the invoice is created**, so later edits to the profile don't change invoices already sent. See [Business profiles](#business-profiles). |
 | `pay_url` | Ledger's hosted pay page. Send it to the client. It is secret: anyone with the link can see the invoice. |
 | `lines`, `payments` | Left out of list responses, and when empty |
 
@@ -248,7 +248,8 @@ can be cleared with `null`. `lines`, when present, replaces every line. Each edi
 |---|---|
 | `lines` | Same rules as on create. The new total can't be less than what's already been paid; if it equals it, the invoice becomes `paid`. |
 | `memo`, `due_date` | As on create, or `null` to clear |
-| `brand_id` | Switch the business profile |
+| `brand_id` | Switch the business profile (copies its current details onto the invoice) |
+| `refresh_sender` | `true` to re-copy the current profile's details, e.g. after you changed your address |
 | `if_revision` | Optional. The edit fails with `409` unless the invoice is still at this revision, so you don't overwrite a change made in the admin UI. |
 
 Paid and void invoices return `409`.
@@ -272,7 +273,9 @@ GET /v1/brands
 ```
 
 Needs `invoices:read`. Returns `{ "data": [brand, …], "has_more": false }`, default first.
-An invoice keeps the profile it was created with, even if your app's default changes later.
+An invoice keeps the profile, and that profile's details, it was created with, even if your
+app's default or the profile itself changes later. `PATCH` with `brand_id` or
+`refresh_sender: true` to update them.
 
 ## Payments
 

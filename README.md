@@ -36,6 +36,8 @@ Settings come from environment variables. `make dev` and `make test` load `.env`
 | `STRIPE_WEBHOOK_SECRET` | — | From the Stripe webhook endpoint, or from `stripe listen` |
 | `VENMO_HANDLE` | — | Venmo username for prefilled pay links. Blank hides Venmo. |
 | `BUSINESS_EMAIL` | — | Seeds the default profile's contact email on first run |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` | —, `587` | Send invoice emails from ledger, with open and click tracking. Blank uses `mailto:` links instead. |
+| `MAIL_FROM` | — | The address invoice emails come from, e.g. `invoices@bangasser.dev`. Replies go to the profile's email. |
 | `FILES_DIR` | `data/files` | Where uploaded client files and the logo are stored. Back it up with the database. |
 
 ### Stripe

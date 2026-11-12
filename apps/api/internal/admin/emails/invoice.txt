@@ -1,0 +1,10 @@
+{{.Message}}
+
+{{.Button}}: {{.LinkURL}}
+
+{{with .Invoice}}Invoice {{.Label}}{{if gt .Revision 1}} (rev {{.Revision}}){{end}}{{if eq (print .Status) "open"}} · {{usd .AmountDueCents}} due{{if .DueDate}} {{day .DueDate}}{{end}}{{end}}
+--
+{{.Brand.Name}}{{with .Brand.Email}}
+{{.}}{{end}}{{with .Brand.Phone}}
+{{.}}{{end}}{{with .Brand.Website}}
+{{.}}{{end}}{{end}}

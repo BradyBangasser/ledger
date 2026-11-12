@@ -3,12 +3,14 @@
 package files
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -86,4 +88,15 @@ func (d Disk) Delete(_ context.Context, key string) error {
 		return err
 	}
 	return nil
+}
+
+// Sniff picks a content type from a file's first bytes rather than trusting the uploader.
+func Sniff(name string, head []byte) string {
+	if strings.EqualFold(filepath.Ext(name), ".svg") && bytes.Contains(head, []byte("<svg")) {
+		return "image/svg+xml"
+	}
+	if bytes.HasPrefix(bytes.TrimSpace(head), []byte("<svg")) {
+		return "image/svg+xml"
+	}
+	return http.DetectContentType(head)
 }

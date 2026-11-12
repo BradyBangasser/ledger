@@ -20,6 +20,7 @@ import (
 
 	"github.com/bbangasser/ledger/apps/api/internal/apikey"
 	"github.com/bbangasser/ledger/apps/api/internal/files"
+	ledgermail "github.com/bbangasser/ledger/apps/api/internal/mail"
 	"github.com/bbangasser/ledger/apps/api/internal/store"
 	"github.com/bbangasser/ledger/apps/api/internal/ui"
 )
@@ -40,6 +41,9 @@ type Config struct {
 	PublicURL string
 	// Files stores uploaded client files and the logo.
 	Files files.Store
+	// Mailer sends invoice emails from MailFrom. Nil turns sending off.
+	Mailer   ledgermail.Sender
+	MailFrom string
 }
 
 type Admin struct {
@@ -52,6 +56,8 @@ type Admin struct {
 	businessEmail string
 	publicURL     string
 	files         files.Store
+	mailer        ledgermail.Sender
+	mailFrom      string
 	now           func() time.Time
 	failDelay     time.Duration
 }
@@ -66,6 +72,8 @@ func New(st *store.Store, cfg Config) (*Admin, error) {
 		businessName:  cfg.BusinessName,
 		businessEmail: cfg.BusinessEmail,
 		files:         cfg.Files,
+		mailer:        cfg.Mailer,
+		mailFrom:      cfg.MailFrom,
 		publicURL:     strings.TrimRight(cfg.PublicURL, "/"),
 		now:           time.Now,
 		failDelay:     time.Second,
@@ -198,12 +206,12 @@ func (a *Admin) base(r *http.Request, title string) base {
 // ago describes how long before now t was, e.g. "3 days ago".
 func ago(now time.Time, t *time.Time) string {
 	if t == nil {
-		return "Never"
+		return "never"
 	}
 	d := now.Sub(*t)
 	switch {
 	case d < time.Minute:
-		return "Just now"
+		return "just now"
 	case d < time.Hour:
 		return plural(int(d.Minutes()), "minute") + " ago"
 	case d < 24*time.Hour:
@@ -243,6 +251,7 @@ var flashes = map[string]string{
 	"file-deleted":     "File deleted.",
 	"invoice-saved":    "Invoice updated.",
 	"credit-applied":   "Credit applied.",
+	"email-sent":       "Email sent.",
 	"brand-saved":      "Profile saved.",
 	"brand-default":    "Default profile updated.",
 	"brand-deleted":    "Profile deleted.",

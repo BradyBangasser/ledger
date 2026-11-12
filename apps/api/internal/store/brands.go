@@ -60,14 +60,14 @@ func (s *Store) scanBrand(row interface{ Scan(...any) error }) (Brand, error) {
 	return b, mapErr(err)
 }
 
+// finishBrand fills in the logo URL. Logo files are never overwritten (each upload gets a new
+// key), so the URL is stable and frozen invoices keep showing the logo they were issued with.
 func (s *Store) finishBrand(b *Brand) {
+	b.LogoURL = ""
 	if b.LogoKey != "" {
-		b.LogoURL = strings.TrimRight(s.PublicURL, "/") + BrandLogoPath(b.ID, b.LogoVersion)
+		b.LogoURL = strings.TrimRight(s.PublicURL, "/") + "/" + b.LogoKey
 	}
 }
-
-// BrandLogoPath is the public, cache-busted path of a brand's logo.
-func BrandLogoPath(id, version string) string { return "/branding/" + id + "/logo?v=" + version }
 
 func (s *Store) ListBrands(ctx context.Context) ([]Brand, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+brandColumns+` FROM brands b ORDER BY b.is_default DESC, b.name`)
@@ -85,27 +85,28 @@ func (s *Store) GetBrand(ctx context.Context, id string) (Brand, error) {
 }
 
 // EnsureDefaultBrand creates the default profile on first run from the configured business
-// name and email, adopting a logo uploaded before profiles existed.
-func (s *Store) EnsureDefaultBrand(ctx context.Context, name, email string) error {
+// name and email, adopting a logo uploaded before profiles existed. It returns the new
+// profile's id and whether it already has a logo, or "" if a default already existed.
+func (s *Store) EnsureDefaultBrand(ctx context.Context, name, email string) (id string, hasLogo bool, err error) {
 	var exists bool
 	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM brands WHERE is_default)`).Scan(&exists); err != nil || exists {
-		return err
+		return "", false, err
 	}
 	logo, err := s.GetLogo(ctx)
 	if err != nil {
-		return err
+		return "", false, err
 	}
 	var key, typ, ver *string
 	if logo != nil {
 		key, typ, ver = &logo.StorageKey, &logo.ContentType, &logo.Version
 	}
-	if _, err := s.pool.Exec(ctx, `
+	if err := s.pool.QueryRow(ctx, `
 		INSERT INTO brands (name, email, logo_key, logo_type, logo_version, is_default)
-		VALUES ($1, $2, $3, $4, $5, true)`, name, nullable(email), key, typ, ver); err != nil {
-		return err
+		VALUES ($1, $2, $3, $4, $5, true) RETURNING id`, name, nullable(email), key, typ, ver).Scan(&id); err != nil {
+		return "", false, err
 	}
 	_, err = s.pool.Exec(ctx, `DELETE FROM settings WHERE key = 'logo'`)
-	return err
+	return id, logo != nil, err
 }
 
 func (s *Store) CreateBrand(ctx context.Context, in BrandInput) (Brand, error) {
@@ -218,4 +219,31 @@ func brandFor(ctx context.Context, q querier, appID, requested string) (*string,
 		SELECT coalesce((SELECT brand_id FROM apps WHERE id = $1::uuid), (SELECT id FROM brands WHERE is_default))`,
 		nullable(appID)).Scan(&id)
 	return id, err
+}
+
+// senderSnapshot captures a profile's current details for freezing onto an invoice.
+func senderSnapshot(ctx context.Context, q querier, brandID *string) ([]byte, error) {
+	if brandID == nil {
+		return nil, nil
+	}
+	var snap []byte
+	err := q.QueryRow(ctx, `
+		SELECT jsonb_build_object('name', name, 'email', email, 'phone', phone, 'website', website,
+		                          'address', address, 'logo_key', logo_key)
+		FROM brands WHERE id = $1`, *brandID).Scan(&snap)
+	return snap, mapErr(err)
+}
+
+type senderJSON struct {
+	Name    string  `json:"name"`
+	Email   *string `json:"email"`
+	Phone   *string `json:"phone"`
+	Website *string `json:"website"`
+	Address *string `json:"address"`
+	LogoKey *string `json:"logo_key"`
+}
+
+func sameSender(a, b Brand) bool {
+	return a.Name == b.Name && deref(a.Email) == deref(b.Email) && deref(a.Phone) == deref(b.Phone) &&
+		deref(a.Website) == deref(b.Website) && deref(a.Address) == deref(b.Address) && a.LogoKey == b.LogoKey
 }

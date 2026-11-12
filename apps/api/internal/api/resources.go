@@ -242,13 +242,15 @@ func (a *API) updateInvoice(w http.ResponseWriter, r *http.Request, p store.Prin
 			err = dec.Decode(&edit.Lines)
 		case "if_revision":
 			err = json.Unmarshal(v, &edit.IfRevision)
+		case "refresh_sender":
+			err = json.Unmarshal(v, &edit.RefreshSender)
 		case "brand_id":
 			var id string
 			if err = json.Unmarshal(v, &id); err == nil {
 				edit.BrandID = &id
 			}
 		default:
-			writeError(w, http.StatusBadRequest, "invalid_json", fmt.Sprintf("unknown field %q; you can change memo, due_date, lines and brand_id", k))
+			writeError(w, http.StatusBadRequest, "invalid_json", fmt.Sprintf("unknown field %q; you can change memo, due_date, lines, brand_id and refresh_sender", k))
 			return
 		}
 		if err != nil {

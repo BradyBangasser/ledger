@@ -9,6 +9,10 @@
 <section class="card">
   <div class="card-head"><div><h2>Business profiles</h2>
     <div class="sub">Each invoice shows one profile's name, contact details and logo. Apps can have their own; everything else uses the default.</div></div></div>
+  <div class="card-body" style="padding-bottom: 0">
+    <div class="alert alert-info">{{icon "invoice"}}<span><strong>Invoices keep the details they were issued with.</strong>
+      Changes here apply to new invoices. To update an existing invoice, edit it and tick "Use the profile's current details".</span></div>
+  </div>
   {{if .Brands}}
   <ul class="brand-list">
     {{range .Brands}}

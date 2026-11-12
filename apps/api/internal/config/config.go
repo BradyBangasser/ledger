@@ -28,6 +28,13 @@ type Config struct {
 
 	// FilesDir is where uploaded files are stored (until S3 is configured).
 	FilesDir string
+
+	// Sending invoice emails. Email is off unless SMTPHost and MailFrom are set.
+	SMTPHost     string
+	SMTPPort     int
+	SMTPUsername string
+	SMTPPassword string
+	MailFrom     string // e.g. invoices@bangasser.dev
 }
 
 func Load() (Config, error) {
@@ -42,6 +49,10 @@ func Load() (Config, error) {
 		AdminPassword:       os.Getenv("ADMIN_PASSWORD"),
 		SessionSecret:       os.Getenv("SESSION_SECRET"),
 		FilesDir:            get("FILES_DIR", "data/files"),
+		SMTPHost:            os.Getenv("SMTP_HOST"),
+		SMTPUsername:        os.Getenv("SMTP_USERNAME"),
+		SMTPPassword:        os.Getenv("SMTP_PASSWORD"),
+		MailFrom:            os.Getenv("MAIL_FROM"),
 	}
 
 	port, err := strconv.Atoi(get("PORT", "8787"))
@@ -49,6 +60,9 @@ func Load() (Config, error) {
 		return c, fmt.Errorf("PORT: %w", err)
 	}
 	c.Port = port
+	if c.SMTPPort, err = strconv.Atoi(get("SMTP_PORT", "587")); err != nil {
+		return c, fmt.Errorf("SMTP_PORT: %w", err)
+	}
 
 	if u, err := url.Parse(c.PublicURL); err != nil || u.Scheme == "" || u.Host == "" {
 		return c, fmt.Errorf("PUBLIC_URL must be an absolute URL, got %q", c.PublicURL)
@@ -68,3 +82,5 @@ func get(key, fallback string) string {
 	}
 	return fallback
 }
+
+func (c Config) EmailEnabled() bool { return c.SMTPHost != "" && c.MailFrom != "" }

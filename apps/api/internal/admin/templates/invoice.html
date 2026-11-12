@@ -6,13 +6,15 @@
     <p class="sub"><a href="/admin/clients/{{$i.Client.ID}}">{{$i.Client.Name}}</a> · {{template "source" $i}} · created {{day $i.CreatedAt}}</p>
   </div>
   <div class="actions">
+    {{if .EmailEnabled}}<button type="button" class="btn{{if $open}} btn-primary{{end}}" data-dialog="email-dialog">{{icon "send"}}{{if eq (print $i.Status) "paid"}}Send receipt{{else}}Send invoice{{end}}</button>
+    {{else if .MailtoURL}}<a class="btn" href="{{.MailtoURL}}" title="Opens your mail app. Set up SMTP to send and track emails from ledger.">{{icon "mail"}}Email</a>{{end}}
     {{if $open}}<a class="btn" href="/admin/invoices/{{$i.ID}}/edit">{{icon "edit"}}Edit</a>{{end}}
     <button type="button" class="btn" data-copy="{{.PayURL}}">{{icon "copy"}}<span>Copy link</span></button>
     <a class="btn" href="{{.PayURL}}?preview=1" target="_blank" rel="noreferrer">{{icon "external"}}View as client</a>
   </div>
 </div>
 
-{{if .Error}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
+{{if and .Error (not .PayDialog) (not .CreditDialog) (not .EmailDialog)}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
 {{with $i.RefundDueCents}}
 <div class="alert alert-warn" role="alert">{{icon "alert"}}<span><strong>Refund due: {{usd .}}.</strong>
   A card payment arrived after this invoice was {{if eq (print $i.Status) "void"}}voided{{else}}already paid{{end}}. Refund it from the Stripe dashboard.</span></div>
@@ -42,6 +44,35 @@
       <div class="card-body muted">No payments yet.</div>
       {{end}}
     </section>
+
+    {{if .Emails}}
+    <section class="card">
+      <div class="card-head"><h2>Emails</h2>{{if .EmailEnabled}}<button type="button" class="btn btn-sm" data-dialog="email-dialog">{{icon "send"}}Send again</button>{{end}}</div>
+      <ul class="timeline">
+        {{range .Emails}}
+        <li>
+          <span class="dot dot-mail">{{icon "mail"}}</span>
+          <div class="what">
+            <div class="primary">{{.Subject}}</div>
+            <div class="secondary">To {{.To}} · {{if .SentAt}}sent {{ago .SentAt}}{{else}}not sent{{end}}</div>
+          </div>
+          <div class="email-status">
+            {{if .Error}}<span class="badge badge-failed" title="{{.Error}}">Failed</span>
+            {{else if .FirstClickedAt}}<span class="badge badge-paid" title="First clicked {{tsp .FirstClickedAt}} UTC">Clicked</span>
+            {{else if .FirstOpenedAt}}<span class="badge badge-open" title="Last opened {{tsp .LastOpenedAt}} UTC">Opened{{if gt .OpenCount 1}} {{.OpenCount}}×{{end}}</span>
+            {{else if .SentAt}}<span class="badge">Sent</span>{{end}}
+          </div>
+        </li>
+        {{end}}
+      </ul>
+      <div class="card-body help" style="padding-top: 10px">Opens are detected with a tracking image, so they're approximate: some mail apps (like Apple Mail) load images automatically, others block them. Clicks are exact.</div>
+    </section>
+    {{end}}
+
+    <section class="card">
+      <div class="card-head"><h2>Activity</h2>{{if .MoreEvents}}<a href="/admin/activity?invoice={{$i.ID}}">View all</a>{{end}}</div>
+      {{if .Events}}{{template "event_list" dict "Events" .Events "Now" .Now "Context" "invoice"}}{{else}}<div class="card-body muted">Nothing yet.</div>{{end}}
+    </section>
   </div>
 
   <aside>
@@ -68,15 +99,17 @@
       <div class="actions-col">
         <button type="button" class="btn btn-primary" data-dialog="pay-dialog">{{icon "cash"}}Record payment</button>
         <button type="button" class="btn" data-dialog="credit-dialog">{{icon "credit"}}Apply credit</button>
-        {{if .MailtoURL}}<a class="btn" href="{{.MailtoURL}}">{{icon "mail"}}Email to {{$i.Client.Name}}</a>{{end}}
         <button type="button" class="btn" data-copy="{{.PayURL}}">{{icon "copy"}}<span>Copy pay link</span></button>
       </div>
       {{end}}
     </section>
 
-    <section class="card">
-      <div class="card-head"><h2>History</h2>{{if .MoreEvents}}<a href="/admin/activity?invoice={{$i.ID}}">View all</a>{{end}}</div>
-      {{if .Events}}{{template "event_list" dict "Events" .Events "Now" .Now "Context" "invoice"}}{{else}}<div class="card-body muted">No history yet.</div>{{end}}
+    <section class="card card-body">
+      <div class="summary-label" style="margin-bottom: 10px">Client activity</div>
+      <ul class="facts">
+        <li>{{icon "eye"}}{{if .Views}}<span>Viewed {{.Views}}× <span class="faint">· last {{ago .LastViewed}}</span></span>{{else}}<span class="faint">Not viewed yet</span>{{end}}</li>
+        <li>{{icon "mail"}}{{with .Emails}}{{$last := index . 0}}<span>{{len .}} email{{if gt (len .) 1}}s{{end}} · latest {{if $last.Error}}<span class="badge badge-failed plain">failed</span>{{else if $last.FirstClickedAt}}clicked{{else if $last.FirstOpenedAt}}opened{{else}}not opened yet{{end}}</span>{{else}}<span class="faint">Not emailed from ledger</span>{{end}}</li>
+      </ul>
     </section>
 
     <section class="card card-body">
@@ -84,7 +117,7 @@
         <dt>Revision</dt><dd>{{$i.Revision}}</dd>
         <dt>Client</dt><dd><a href="/admin/clients/{{$i.Client.ID}}">{{$i.Client.Name}}</a>{{if $i.Client.Email}}<div class="faint">{{$i.Client.Email}}</div>{{end}}</dd>
         <dt>Source</dt><dd>{{template "source" $i}}</dd>
-        <dt>From</dt><dd>{{$i.Brand.Name}}</dd>
+        <dt>From</dt><dd>{{$i.Brand.Name}}<div class="faint" style="font-size: 12.5px">Sender details as issued. Editing the profile doesn't change this invoice.</div></dd>
         {{if $i.ExternalRef}}<dt>Reference</dt><dd class="mono">{{$i.ExternalRef}}</dd>{{end}}
         <dt>Created</dt><dd>{{ts $i.CreatedAt}}</dd>
       </dl>
@@ -137,4 +170,25 @@
   </form>
 </dialog>
 {{end}}
+
+{{if .EmailEnabled}}
+<dialog id="email-dialog" class="dialog-wide" aria-labelledby="email-title"{{if .EmailDialog}} data-open{{end}}>
+  <form method="post" action="/admin/invoices/{{$i.ID}}/email">
+    <div class="dialog-head"><div><h2 id="email-title">{{if eq (print $i.Status) "paid"}}Send receipt{{else}}Send invoice{{end}}</h2>
+      <p>Sent from {{$i.Brand.Name}}{{with $i.Brand.Email}}; replies go to {{.}}{{end}}. Includes a button to view{{if $open}} and pay{{end}} the invoice.</p></div>
+      <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
+    <div class="dialog-body">
+      {{if .EmailDialog}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
+      <div class="field"><label for="email-to">To</label>
+        <input type="email" id="email-to" name="to" value="{{.EmailForm.To}}" required autocomplete="off" data-1p-ignore></div>
+      <div class="field"><label for="email-subject">Subject</label>
+        <input type="text" id="email-subject" name="subject" value="{{.EmailForm.Subject}}" required maxlength="200" autocomplete="off" data-1p-ignore></div>
+      <div class="field"><label for="email-message">Message</label>
+        <textarea id="email-message" name="message" rows="8" maxlength="5000">{{.EmailForm.Message}}</textarea></div>
+    </div>
+    <div class="dialog-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">{{icon "send"}}Send</button></div>
+  </form>
+</dialog>
+{{end}}
+
 {{end}}

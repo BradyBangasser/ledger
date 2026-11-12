@@ -1,7 +1,7 @@
 {{define "content"}}
 <main class="login">
   <section class="card">
-    <div class="brand"><span class="brand-mark">L</span><span>Ledger</span></div>
+    <div class="brand"><img class="brand-mark" src="{{asset "logo.svg"}}" alt=""><span>Ledger</span></div>
     <h1>Sign in</h1>
     <p class="sub">Admin for {{.BusinessName}}.</p>
     {{if .Error}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}

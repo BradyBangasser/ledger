@@ -62,7 +62,8 @@ func New(st *store.Store, cfg Config) (*Pay, error) {
 
 func (p *Pay) Register(mux *http.ServeMux) {
 	mux.Handle("GET /pay/{token}", headers(http.HandlerFunc(p.show)))
-	mux.HandleFunc("GET /branding/{brand}/logo", p.logo)
+	mux.HandleFunc("GET /branding/{path...}", p.logo)
+	mux.HandleFunc("GET /e/{email}/open.gif", p.emailOpened)
 	mux.Handle("POST /pay/{token}/checkout", headers(http.NewCrossOriginProtection().Handler(http.HandlerFunc(p.checkout))))
 	if p.cfg.Stripe != nil {
 		mux.HandleFunc("POST /webhooks/stripe", p.stripeWebhook)
@@ -115,6 +116,11 @@ func (p *Pay) show(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Query().Get("preview") == "" {
+		if m := r.URL.Query().Get("m"); m != "" {
+			if err := p.store.RecordEmailClick(r.Context(), m, inv.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+				slog.Warn("record email click", "err", err)
+			}
+		}
 		if err := p.store.LogInvoiceViewed(r.Context(), inv); err != nil {
 			slog.Warn("log invoice view", "err", err)
 		}
@@ -247,28 +253,34 @@ func (p *Pay) stripeWebhook(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// logo serves a business profile's logo. It's public: it appears on invoices.
+// logo serves an uploaded logo from the file store. Logos are public (they appear on invoices)
+// and immutable: every upload gets a new key, so they can be cached forever.
 func (p *Pay) logo(w http.ResponseWriter, r *http.Request) {
-	b, err := p.store.GetBrand(r.Context(), r.PathValue("brand"))
-	if err != nil || b.LogoKey == "" || p.cfg.Files == nil {
+	rest := r.PathValue("path")
+	if p.cfg.Files == nil || rest == "" || strings.Contains(rest, "..") {
 		http.NotFound(w, r)
 		return
 	}
-	src, err := p.cfg.Files.Open(r.Context(), b.LogoKey)
+	src, err := p.cfg.Files.Open(r.Context(), "branding/"+rest)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	defer src.Close()
-	w.Header().Set("Content-Type", b.LogoType)
+	head := make([]byte, 512)
+	n, _ := io.ReadFull(src, head)
+	head = head[:n]
+	ctype := files.Sniff(rest, head)
+	if !strings.HasPrefix(ctype, "image/") {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// SVGs can carry scripts; this keeps them inert if opened directly.
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
-	if r.URL.Query().Get("v") == b.LogoVersion {
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	} else {
-		w.Header().Set("Cache-Control", "no-cache")
-	}
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	_, _ = w.Write(head)
 	_, _ = io.Copy(w, src)
 }
 
@@ -306,4 +318,16 @@ func slug(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// transparentGIF is a 1x1 transparent image used to notice when an invoice email is opened.
+var transparentGIF = []byte("GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\x00\x00\x00!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;")
+
+func (p *Pay) emailOpened(w http.ResponseWriter, r *http.Request) {
+	if err := p.store.RecordEmailOpen(r.Context(), r.PathValue("email")); err != nil && !errors.Is(err, store.ErrNotFound) {
+		slog.Warn("record email open", "err", err)
+	}
+	w.Header().Set("Content-Type", "image/gif")
+	w.Header().Set("Cache-Control", "no-store, max-age=0")
+	_, _ = w.Write(transparentGIF)
 }

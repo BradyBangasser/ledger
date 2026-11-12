@@ -59,7 +59,7 @@ func (e Event) Category() string {
 	switch {
 	case strings.HasPrefix(e.Action, "payment.") || strings.HasPrefix(e.Action, "credit.") || e.Action == "checkout.started":
 		return "payment"
-	case strings.HasPrefix(e.Action, "invoice."):
+	case strings.HasPrefix(e.Action, "invoice.") || strings.HasPrefix(e.Action, "email."):
 		return "invoice"
 	case strings.HasPrefix(e.Action, "client.") || strings.HasPrefix(e.Action, "relation.") || strings.HasPrefix(e.Action, "file."):
 		return "client"
@@ -134,7 +134,7 @@ type EventFilter struct {
 }
 
 var categoryActions = map[string]string{
-	"invoice":  `(e.action LIKE 'invoice.%')`,
+	"invoice":  `(e.action LIKE 'invoice.%' OR e.action LIKE 'email.%')`,
 	"payment":  `(e.action LIKE 'payment.%' OR e.action LIKE 'credit.%' OR e.action = 'checkout.started')`,
 	"client":   `(e.action LIKE 'client.%' OR e.action LIKE 'relation.%' OR e.action LIKE 'file.%')`,
 	"app":      `(e.action LIKE 'app.%' OR e.action LIKE 'key.%')`,

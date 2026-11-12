@@ -341,14 +341,7 @@ func (a *Admin) saveUpload(r *http.Request, clientID string, fh *multipart.FileH
 	return nil
 }
 
-// sniff picks a content type from the file's bytes, not the browser's claim.
-func sniff(name string, head []byte) string {
-	ct := http.DetectContentType(head)
-	if strings.EqualFold(filepath.Ext(name), ".svg") && bytes.Contains(head, []byte("<svg")) {
-		return "image/svg+xml"
-	}
-	return ct
-}
+func sniff(name string, head []byte) string { return files.Sniff(name, head) }
 
 func cleanFilename(name string) string {
 	name = filepath.Base(strings.ReplaceAll(name, `\`, "/"))

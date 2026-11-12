@@ -22,14 +22,20 @@ type harness struct {
 	c   *http.Client
 }
 
-func newHarness(t *testing.T, st *store.Store) *harness {
-	adm, err := New(st, Config{Password: "pw", SessionKey: []byte("k"), BusinessName: "Test", PublicURL: "https://ledger.test",
-		Files: files.Disk{Dir: t.TempDir()}})
+func newHarness(t *testing.T, st *store.Store, opts ...func(*Config, *http.ServeMux)) *harness {
+	cfg := Config{Password: "pw", SessionKey: []byte("k"), BusinessName: "Test", PublicURL: "https://ledger.test",
+		Files: files.Disk{Dir: t.TempDir()}}
+	extra := http.NewServeMux()
+	for _, o := range opts {
+		o(&cfg, extra)
+	}
+	adm, err := New(st, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
 	adm.Register(mux)
+	mux.Handle("/", extra)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	jar, _ := cookiejar.New(nil)
@@ -249,7 +255,7 @@ func TestDirectInvoices(t *testing.T) {
 		return path, body
 	}
 	path, body := newInvoice("Pat Lee", "pat@example.com")
-	for _, want := range []string{"$450.00", "Direct", "Email to Pat Lee", "mailto:pat@example.com?", "Hi%20Pat%2C"} {
+	for _, want := range []string{"$450.00", "Direct", "mailto:pat@example.com?", "Hi%20Pat%2C"} {
 		if !strings.Contains(body, want) {
 			i := strings.Index(body, "mailto:")
 			t.Fatalf("invoice page missing %q (mailto: %.200s)", want, body[max(i, 0):])
@@ -370,7 +376,7 @@ func TestProfilesFilesAndLogo(t *testing.T) {
 	}
 	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89")
 	_, _, body = h.uploadForm("/admin/settings/brands", map[string]string{"name": "Brew Club", "email": "club@example.com"}, "logo", "logo.png", png)
-	if !strings.Contains(body, "Profile saved") || !strings.Contains(body, "Brew Club") || !strings.Contains(body, "/logo?v=") {
+	if !strings.Contains(body, "Profile saved") || !strings.Contains(body, "Brew Club") || !strings.Contains(body, "/branding/") {
 		t.Fatal("profile with logo")
 	}
 	brands, _ := st.ListBrands(ctx)
