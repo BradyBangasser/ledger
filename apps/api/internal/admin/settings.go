@@ -88,20 +88,32 @@ func (a *Admin) saveBrand(w http.ResponseWriter, r *http.Request) {
 	in := store.BrandInput{Name: form.Name, Email: optional(form.Email), Phone: optional(form.Phone),
 		Website: optional(form.Website), Address: optional(form.Address)}
 
-	// Read and check the logo before saving anything.
-	var logo []byte
-	var logoType string
-	if src, fh, err := r.FormFile("logo"); err == nil {
+	// Read and check the logos before saving anything.
+	readLogo := func(field string) ([]byte, string, bool) {
+		src, fh, err := r.FormFile(field)
+		if err != nil {
+			return nil, "", true // none uploaded
+		}
 		defer src.Close()
-		logo, err = io.ReadAll(io.LimitReader(src, maxLogo+1))
-		if err != nil || len(logo) > maxLogo {
-			fail("The logo must be 2 MB or smaller.")
-			return
+		data, err := io.ReadAll(io.LimitReader(src, maxLogo+1))
+		if err != nil || len(data) > maxLogo {
+			fail("Logos must be 2 MB or smaller.")
+			return nil, "", false
 		}
-		if logoType = sniff(fh.Filename, logo); !logoTypes[logoType] {
-			fail(fmt.Sprintf("Use a PNG, JPEG, WebP or SVG logo (that file looks like %s).", logoType))
-			return
+		ctype := sniff(fh.Filename, data)
+		if !logoTypes[ctype] {
+			fail(fmt.Sprintf("Use a PNG, JPEG, WebP or SVG logo (that file looks like %s).", ctype))
+			return nil, "", false
 		}
+		return data, ctype, true
+	}
+	logo, logoType, ok := readLogo("logo")
+	if !ok {
+		return
+	}
+	darkLogo, darkType, ok := readLogo("logo_dark")
+	if !ok {
+		return
 	}
 
 	var err error
@@ -139,6 +151,23 @@ func (a *Admin) saveBrand(w http.ResponseWriter, r *http.Request) {
 		}
 	case r.FormValue("remove_logo") != "":
 		if _, err := a.store.SetBrandLogo(r.Context(), form.ID, "", "", ""); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+	}
+	switch {
+	case darkLogo != nil:
+		key := files.NewKey("branding/" + form.ID)
+		if err := a.files.Put(r.Context(), key, bytes.NewReader(darkLogo)); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		if err := a.store.SetBrandDarkLogo(r.Context(), form.ID, key, darkType); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+	case r.FormValue("remove_logo_dark") != "":
+		if err := a.store.SetBrandDarkLogo(r.Context(), form.ID, "", ""); err != nil {
 			a.fail(w, r, err)
 			return
 		}

@@ -81,19 +81,100 @@
     sync();
   });
 
-  // Bill-to switcher on the new invoice page.
-  const billTo = $("[data-bill-to]");
-  if (billTo) {
-    const sync = () => {
-      const mode = $("input[name=bill_to]:checked", billTo).value;
-      $$("[data-bill]", billTo).forEach((panel) => {
-        const on = panel.dataset.bill === mode;
-        panel.hidden = !on;
-        $$("input, select", panel).forEach((el) => (el.disabled = !on));
-      });
+  // "Bill to" picker on the new invoice page: search clients, or start a new one from what was typed.
+  const picker = $("[data-client-picker]");
+  if (picker) {
+    const clients = JSON.parse($("#client-options-data")?.textContent || "null") || [];
+    const mode = $("[data-mode]", picker), clientID = $("[data-client-id]", picker);
+    const query = $("[data-query]", picker), list = $("[data-list]", picker);
+    const nameInput = $("#new-name", picker);
+    let items = [], active = 0;
+
+    const initials = (name) => (name.match(/[\p{L}\p{N}]+/gu) || []).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const avatar = (c) => {
+      const a = el("span", "avatar avatar-sm" + (c.kind === "business" ? " avatar-business" : ""));
+      if (c.kind === "business") a.innerHTML = $("[data-icon-building]")?.innerHTML || ""; else a.textContent = initials(c.name);
+      return a;
     };
-    $$("input[name=bill_to]", billTo).forEach((r) => r.addEventListener("change", sync));
-    sync();
+    const meta = (c) => [c.email || c.phone, c.app].filter(Boolean).join(" · ");
+
+    const show = (m) => {
+      mode.value = m;
+      $$("[data-panel]", picker).forEach((p) => (p.hidden = p.dataset.panel !== m));
+      nameInput.required = m === "new";
+      list.hidden = true;
+      query.setAttribute("aria-expanded", "false");
+    };
+
+    const render = () => {
+      const term = query.value.trim().toLowerCase();
+      const found = term ? clients.filter((c) => [c.name, c.email, c.phone, c.app].some((v) => (v || "").toLowerCase().includes(term))) : clients;
+      items = found.slice(0, 8).map((c) => ({ client: c }));
+      items.push({ newName: query.value.trim() });
+      active = Math.min(active, items.length - 1);
+      list.replaceChildren(...items.map((it, i) => {
+        const li = el("li", "picker-item" + (i === active ? " active" : "") + (it.client ? "" : " picker-add"));
+        li.id = "client-option-" + i;
+        li.setAttribute("role", "option");
+        if (it.client) {
+          const what = el("div", "what");
+          what.append(el("div", "primary", it.client.name), el("div", "secondary", meta(it.client)));
+          li.append(avatar(it.client), what);
+        } else {
+          li.append(el("span", "picker-plus", "+"), el("span", null, it.newName ? `New client "${it.newName}"` : "New client"));
+        }
+        li.addEventListener("mousedown", (e) => { e.preventDefault(); choose(i); });
+        return li;
+      }));
+      list.hidden = false;
+      query.setAttribute("aria-expanded", "true");
+      query.setAttribute("aria-activedescendant", "client-option-" + active);
+    };
+
+    const choose = (i) => {
+      const it = items[i];
+      if (!it) return;
+      if (it.client) {
+        const c = it.client;
+        clientID.value = c.id;
+        const av = avatar(c);
+        av.setAttribute("data-picked-avatar", "");
+        $("[data-picked-avatar]", picker).replaceWith(av);
+        $("[data-picked-name]", picker).textContent = c.name;
+        $("[data-picked-meta]", picker).textContent = meta(c);
+        show("existing");
+      } else {
+        clientID.value = "";
+        nameInput.value = it.newName;
+        show("new");
+        (it.newName ? $("#new-email", picker) : nameInput).focus();
+      }
+    };
+
+    query.addEventListener("input", () => { active = 0; render(); });
+    query.addEventListener("focus", render);
+    query.addEventListener("blur", () => setTimeout(() => { list.hidden = true; query.setAttribute("aria-expanded", "false"); }, 120));
+    query.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (list.hidden) return render();
+        active = (active + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+        render();
+      } else if (e.key === "Enter") {
+        e.preventDefault(); // never submit the invoice from the search box
+        if (!list.hidden) choose(active);
+      } else if (e.key === "Escape") {
+        list.hidden = true;
+      }
+    });
+    $$("[data-change]", picker).forEach((b) => b.addEventListener("click", () => {
+      clientID.value = "";
+      show("");
+      query.value = "";
+      query.focus();
+    }));
+    show(mode.value);
   }
 
   // Uploads submit as soon as files are chosen or dropped.
@@ -107,7 +188,7 @@
     form.addEventListener("drop", (e) => { e.preventDefault(); input.files = e.dataTransfer.files; submit(); });
   });
 
-  // Person/business toggle hides fields that don't apply.
+  // Person/business toggle hides fields that don't apply and relabels the name.
   $$("[data-kind-form]").forEach((form) => {
     const sync = () => {
       const business = $("input[name=kind]:checked", form)?.value === "business";
@@ -115,8 +196,17 @@
         el.hidden = business;
         $$("input", el).forEach((i) => (i.disabled = business));
       });
+      $$("[data-name-label]", form).forEach((l) => (l.textContent = business ? l.dataset.business : l.dataset.person));
     };
     $$("input[name=kind]", form).forEach((r) => r.addEventListener("change", sync));
+    sync();
+  });
+
+  // The app reference only applies to clients that belong to an app.
+  $$("select[data-app-select]").forEach((select) => {
+    const field = $("[data-app-only]", select.form);
+    const sync = () => { field.hidden = select.value === ""; };
+    select.addEventListener("change", sync);
     sync();
   });
 

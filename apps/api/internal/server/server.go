@@ -39,6 +39,13 @@ func New(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 		if _, err := st.SetBrandLogo(context.Background(), id, key, "image/svg+xml", "1"); err != nil {
 			return nil, err
 		}
+		darkKey := files.NewKey("branding/" + id)
+		if err := fileStore.Put(context.Background(), darkKey, bytes.NewReader(ui.LogoDark())); err != nil {
+			return nil, err
+		}
+		if err := st.SetBrandDarkLogo(context.Background(), id, darkKey, "image/svg+xml"); err != nil {
+			return nil, err
+		}
 	}
 	mux := http.NewServeMux()
 

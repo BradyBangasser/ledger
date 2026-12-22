@@ -5,8 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>{{.Title}} · Ledger</title>
-<link rel="icon" href="{{asset "logo.svg"}}" type="image/svg+xml">
-<link rel="icon" href="{{asset "logo-dark.svg"}}" type="image/svg+xml" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="{{asset "ledger.svg"}}" type="image/svg+xml">
 <link rel="stylesheet" href="{{asset "base.css"}}">
 <link rel="stylesheet" href="{{asset "admin.css"}}">
 <script src="{{asset "admin.js"}}" defer></script>
@@ -15,7 +14,7 @@
 {{if .LoggedIn}}
 <div class="shell">
   <aside class="sidebar">
-    <a class="brand" href="/admin/"><picture><source srcset="{{asset "logo-dark.svg"}}" media="(prefers-color-scheme: dark)"><img class="brand-mark" src="{{asset "logo.svg"}}" alt=""></picture><span>Ledger</span></a>
+    <a class="brand" href="/admin/"><img class="brand-mark" src="{{asset "ledger.svg"}}" alt=""><span class="brand-name">{{template "wordmark"}}</span></a>
     <nav class="nav" aria-label="Main">
       <a href="/admin/"{{if eq .Path "/admin/"}} aria-current="page"{{end}}>{{icon "home"}}<span>Overview</span></a>
       <a href="/admin/invoices"{{if hasPrefix .Path "/admin/invoices"}} aria-current="page"{{end}}>{{icon "invoice"}}<span>Invoices</span></a>
@@ -57,16 +56,16 @@
 
 {{define "invoice_table"}}
 <div class="table-wrap"><table class="table">
-  <thead><tr><th>Invoice</th>{{if not .HideClient}}<th>Source</th>{{end}}<th class="num">Amount</th><th>Status</th><th>Due</th><th>Created</th></tr></thead>
+  <thead><tr><th>Invoice</th>{{if not .HideClient}}<th>Source</th>{{end}}<th class="num">Amount</th><th>Status</th><th>Due</th>{{if not .Compact}}<th>Created</th>{{end}}</tr></thead>
   <tbody>
   {{range .Invoices}}
     <tr data-href="/admin/invoices/{{.ID}}"{{if eq (print .Status) "void"}} class="dim"{{end}}>
-      <td><a class="primary" href="/admin/invoices/{{.ID}}">{{.Label}}</a>{{if not $.HideClient}}<div class="secondary">{{.Client.Name}}</div>{{end}}</td>
+      <td><a class="primary nowrap" href="/admin/invoices/{{.ID}}">{{.Label}}</a>{{if not $.HideClient}}<div class="secondary">{{.Client.Name}}</div>{{end}}</td>
       {{if not $.HideClient}}<td>{{template "source" .}}</td>{{end}}
       <td class="num"><div class="primary">{{usd .TotalCents}}</div>{{if and .AmountPaidCents .AmountDueCents}}<div class="secondary">{{usd .AmountDueCents}} due</div>{{end}}</td>
-      <td>{{template "status" dict "Invoice" . "Now" $.Now}}</td>
-      <td>{{if .DueDate}}{{day .DueDate}}{{else}}<span class="faint">—</span>{{end}}</td>
-      <td class="faint">{{day .CreatedAt}}</td>
+      <td>{{template "status" dict "Invoice" . "Now" $.Now}}{{if .PaidAt}}<div class="secondary nowrap">{{day .PaidAt}}</div>{{else if .VoidedAt}}<div class="secondary nowrap">{{day .VoidedAt}}</div>{{end}}</td>
+      <td class="nowrap">{{if .DueDate}}{{day .DueDate}}{{else}}<span class="faint">—</span>{{end}}</td>
+      {{if not $.Compact}}<td class="faint">{{day .CreatedAt}}</td>{{end}}
     </tr>
   {{end}}
   </tbody>
@@ -87,7 +86,7 @@
     {{if .Edit}}<option value="now"{{if eq $e "now"}} selected{{end}}>Expire now (can be renewed later)</option>{{end}}
   </select>
   <input type="date" name="expires_on" value="{{.Form.ExpiresOn}}" aria-label="Expiry date">
-  <span class="help">A date means the key stops working at the end of that day (UTC).</span>
+  <span class="help">Dates end at 23:59 UTC.</span>
 </div>
 {{end}}
 

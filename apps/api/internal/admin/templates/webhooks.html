@@ -1,6 +1,6 @@
 {{define "content"}}
 <div class="page-head">
-  <div><h1>Webhooks</h1><p class="sub">Events sent to your apps. Failed sends are retried with backoff for about 2.5 days.</p></div>
+  <div><h1>Webhooks</h1></div>
 </div>
 
 <section class="card">
@@ -23,8 +23,7 @@
     {{if .HasMore}}<div class="pager"><a class="btn btn-sm" href="/admin/webhooks?app={{.FilterApp}}&status={{.FilterStatus}}&after={{.NextAfter}}">Older</a></div>{{end}}
   {{else}}
     <div class="empty"><div class="empty-icon">{{icon "zap"}}</div>
-      <h3>No webhook deliveries{{if or .FilterApp .FilterStatus}} match{{end}}</h3>
-      <p>Events appear here when an app with a webhook URL has invoice activity.</p></div>
+      <h3>No webhook deliveries{{if or .FilterApp .FilterStatus}} match{{end}}</h3></div>
   {{end}}
 </section>
 {{end}}

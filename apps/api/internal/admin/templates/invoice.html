@@ -65,7 +65,7 @@
         </li>
         {{end}}
       </ul>
-      <div class="card-body help" style="padding-top: 10px">Opens are detected with a tracking image, so they're approximate: some mail apps (like Apple Mail) load images automatically, others block them. Clicks are exact.</div>
+      <div class="card-body help" style="padding-top: 10px">Opens are approximate. Clicks are exact.</div>
     </section>
     {{end}}
 
@@ -135,7 +135,7 @@
 {{if $open}}
 <dialog id="pay-dialog" aria-labelledby="pay-title"{{if .PayDialog}} data-open{{end}}>
   <form method="post" action="/admin/invoices/{{$i.ID}}/payments">
-    <div class="dialog-head"><div><h2 id="pay-title">Record a payment</h2><p>For money you received outside the pay page's card checkout.</p></div>
+    <div class="dialog-head"><div><h2 id="pay-title">Record a payment</h2></div>
       <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
     <div class="dialog-body">
       {{if .PayDialog}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
@@ -156,7 +156,7 @@
 
 <dialog id="credit-dialog" aria-labelledby="credit-title"{{if .CreditDialog}} data-open{{end}}>
   <form method="post" action="/admin/invoices/{{$i.ID}}/credit">
-    <div class="dialog-head"><div><h2 id="credit-title">Apply credit</h2><p>Settle some or all of the balance without the client paying. It shows on the invoice as a credit.</p></div>
+    <div class="dialog-head"><div><h2 id="credit-title">Apply credit</h2><p>Reduces the balance. Shown on the invoice.</p></div>
       <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
     <div class="dialog-body">
       {{if .CreditDialog}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
@@ -175,7 +175,7 @@
 <dialog id="email-dialog" class="dialog-wide" aria-labelledby="email-title"{{if .EmailDialog}} data-open{{end}}>
   <form method="post" action="/admin/invoices/{{$i.ID}}/email">
     <div class="dialog-head"><div><h2 id="email-title">{{if eq (print $i.Status) "paid"}}Send receipt{{else}}Send invoice{{end}}</h2>
-      <p>Sent from {{$i.Brand.Name}}{{with $i.Brand.Email}}; replies go to {{.}}{{end}}. Includes a button to view{{if $open}} and pay{{end}} the invoice.</p></div>
+      <p>From {{$i.Brand.Name}}{{with $i.Brand.Email}}, replies to {{.}}{{end}}</p></div>
       <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
     <div class="dialog-body">
       {{if .EmailDialog}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}

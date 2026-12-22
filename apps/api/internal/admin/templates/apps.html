@@ -1,6 +1,6 @@
 {{define "content"}}
 <div class="page-head">
-  <div><h1>Apps</h1><p class="sub">Projects that create clients and invoices through the API.</p></div>
+  <div><h1>Apps</h1></div>
   <div class="actions"><button type="button" class="btn btn-primary" data-dialog="app-dialog">{{icon "plus"}}New app</button></div>
 </div>
 
@@ -25,7 +25,6 @@
   <div class="empty">
     <div class="empty-icon">{{icon "apps"}}</div>
     <h3>No apps yet</h3>
-    <p>Add an app to let one of your projects create invoices and get webhooks when they're paid.</p>
     <button type="button" class="btn btn-primary" data-dialog="app-dialog">{{icon "plus"}}New app</button>
   </div>
   {{end}}
@@ -33,21 +32,20 @@
 
 <dialog id="app-dialog" aria-labelledby="app-title"{{if .OpenDialog}} data-open{{end}}>
   <form method="post" action="/admin/apps">
-    <div class="dialog-head"><div><h2 id="app-title">New app</h2><p>You'll create its API key next.</p></div>
+    <div class="dialog-head"><div><h2 id="app-title">New app</h2></div>
       <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
     <div class="dialog-body">
       {{if .Error}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
       <div class="field"><label for="name">Name</label>
         <input type="text" id="name" autocomplete="off" data-1p-ignore name="name" value="{{.Form.Name}}" placeholder="boozasser" required maxlength="100"></div>
       <div class="field"><label for="webhook_url">Webhook URL <span class="help">optional</span></label>
-        <input type="url" id="webhook_url" name="webhook_url" value="{{.Form.WebhookURL}}" placeholder="https://example.com/ledger/webhook">
-        <span class="help">Where ledger sends events like invoice.paid.</span></div>
+        <input type="url" id="webhook_url" name="webhook_url" value="{{.Form.WebhookURL}}" placeholder="https://example.com/ledger/webhook"></div>
       <div class="field"><label for="brand">Invoices from</label>
         <select id="brand" name="brand">
           <option value="">The default profile{{range .Brands}}{{if .IsDefault}} ({{.Name}}){{end}}{{end}}</option>
           {{range .Brands}}{{if not .IsDefault}}<option value="{{.ID}}"{{if eq .ID $.Form.BrandID}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}
         </select>
-        <span class="help">The business name, contact details and logo on this app's invoices. <a href="/admin/settings">Manage profiles</a></span></div>
+        <span class="help"><a href="/admin/settings">Manage profiles</a></span></div>
     </div>
     <div class="dialog-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">Create app</button></div>
   </form>

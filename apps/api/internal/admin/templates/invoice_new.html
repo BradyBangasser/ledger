@@ -1,10 +1,10 @@
 {{define "content"}}
 {{with .Editing}}
 <a class="crumbs" href="/admin/invoices/{{.ID}}">{{icon "back"}}{{.Label}}</a>
-<div class="page-head"><div><h1>Edit {{.Label}}</h1><p class="sub">Changes show on the client's invoice right away{{if .AppID}}, and {{.AppName}} gets an invoice.updated webhook{{end}}.</p></div></div>
+<div class="page-head"><div><h1>Edit {{.Label}}</h1>{{if .AppID}}<p class="sub">Sends {{.AppName}} an invoice.updated webhook.</p>{{end}}</div></div>
 {{else}}
 <a class="crumbs" href="/admin/invoices">{{icon "back"}}Invoices</a>
-<div class="page-head"><div><h1>New invoice</h1><p class="sub">Bill an existing client, or anyone by name and email.</p></div></div>
+<div class="page-head"><div><h1>New invoice</h1></div></div>
 {{end}}
 
 {{if .Error}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
@@ -15,40 +15,58 @@
     <section class="card">
       <div class="card-head"><h2>Billed to</h2></div>
       <div class="card-body"><a href="/admin/clients/{{.Client.ID}}">{{.Client.Name}}</a>{{if .Client.Email}} <span class="faint">· {{.Client.Email}}</span>{{end}}
-        {{if .AmountPaidCents}}<p class="help" style="margin-top: 6px">{{usd .AmountPaidCents}} has been paid, so the new total can't be less than that.</p>{{end}}</div>
+        {{if .AmountPaidCents}}<p class="help" style="margin-top: 6px">{{usd .AmountPaidCents}} paid. The total can't go below that.</p>{{end}}</div>
     </section>
     {{else}}
-    <section class="card" data-bill-to>
-      <div class="card-head">
-        <h2>Bill to</h2>
-        <div class="segmented" role="radiogroup" aria-label="Bill to">
-          <label><input type="radio" name="bill_to" value="existing"{{if eq .Form.BillTo "existing"}} checked{{end}}{{if not .Groups}} disabled{{end}}><span>Existing client</span></label>
-          <label><input type="radio" name="bill_to" value="new"{{if eq .Form.BillTo "new"}} checked{{end}}><span>New person</span></label>
-        </div>
-      </div>
+    <section class="card" data-client-picker>
+      <div class="card-head"><h2>Bill to</h2></div>
       <div class="card-body">
-        <div data-bill="existing"{{if ne .Form.BillTo "existing"}} hidden{{end}}>
-          <div class="field">
-            <label for="client">Client</label>
-            <select id="client" name="client">
+        <input type="hidden" name="bill_to" value="{{.Form.BillTo}}" data-mode>
+        <input type="hidden" name="client" value="{{.Form.ClientID}}" data-client-id>
+
+        <div class="picker" data-panel=""{{if .Form.BillTo}} hidden{{end}}>
+          <div class="search">{{icon "search"}}
+            <input type="search" class="picker-query" placeholder="Search clients or type a new name" autocomplete="off" data-1p-ignore
+                   role="combobox" aria-label="Client" aria-autocomplete="list" aria-expanded="false" aria-controls="client-options" data-query></div>
+          <ul class="picker-list" id="client-options" role="listbox" hidden data-list></ul>
+          <noscript>
+            <select name="client_nojs" style="margin-top: 8px">
               <option value="">Choose a client…</option>
-              {{range .Groups}}<optgroup label="{{.App}}">
-                {{range .Clients}}<option value="{{.ID}}"{{if eq .ID $.Form.ClientID}} selected{{end}}>{{.Name}}{{if .Email}} — {{.Email}}{{end}}</option>{{end}}
-              </optgroup>{{end}}
+              {{range .Groups}}<optgroup label="{{.App}}">{{range .Clients}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</optgroup>{{end}}
             </select>
-            <span class="help">Invoices for an app's client are reported to that app's webhook.</span>
-          </div>
+          </noscript>
         </div>
-        <div data-bill="new"{{if ne .Form.BillTo "new"}} hidden{{end}}>
-          <div class="grid-2" style="gap: 12px">
-            <div class="field"><label for="name">Name</label>
-              <input type="text" id="name" autocomplete="off" data-1p-ignore name="name" value="{{.Form.Name}}" maxlength="200" placeholder="Sam Smith" autocomplete="off"></div>
-            <div class="field"><label for="email">Email <span class="help">optional</span></label>
-              <input type="email" id="email" name="email" value="{{.Form.Email}}" placeholder="sam@example.com" autocomplete="off"></div>
+
+        <div class="picked" data-panel="existing"{{if ne .Form.BillTo "existing"}} hidden{{end}}>
+          <span class="avatar avatar-sm{{if and .Picked (eq .Picked.Kind "business")}} avatar-business{{end}}" data-picked-avatar>{{with .Picked}}{{if eq .Kind "business"}}{{icon "building"}}{{else}}{{initials .Name}}{{end}}{{end}}</span>
+          <div class="what">
+            <div class="primary" data-picked-name>{{with .Picked}}{{.Name}}{{end}}</div>
+            <div class="secondary" data-picked-meta>{{with .Picked}}{{if .Email}}{{.Email}} · {{end}}{{.App}}{{end}}</div>
           </div>
-          <span class="help">If you've billed this email before, the invoice goes to the same client.</span>
+          <button type="button" class="btn btn-sm" data-change>Change</button>
+        </div>
+
+        <div class="picker-new" data-panel="new" data-kind-form{{if ne .Form.BillTo "new"}} hidden{{end}}>
+          <div class="row between" style="margin-bottom: 14px">
+            <div class="segmented" role="radiogroup" aria-label="Kind">
+              <label><input type="radio" name="kind" value="person"{{if ne .Form.Kind "business"}} checked{{end}}><span>Person</span></label>
+              <label><input type="radio" name="kind" value="business"{{if eq .Form.Kind "business"}} checked{{end}}><span>Business</span></label>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" data-change>{{icon "search"}}Find existing</button>
+          </div>
+          <div class="field"><label for="new-name" data-name-label data-person="Name" data-business="Business name">Name</label>
+            <input type="text" id="new-name" name="name" value="{{.Form.Name}}" maxlength="200" autocomplete="off" data-1p-ignore></div>
+          <div class="grid-2" style="gap: 0 12px">
+            <div class="field"><label for="new-email">Email <span class="help">optional</span></label>
+              <input type="email" id="new-email" name="email" value="{{.Form.Email}}" autocomplete="off" data-1p-ignore></div>
+            <div class="field"><label for="new-phone">Phone <span class="help">optional</span></label>
+              <input type="tel" id="new-phone" name="phone" value="{{.Form.Phone}}" maxlength="40" autocomplete="off" data-1p-ignore></div>
+          </div>
+          <span class="help">If this email has been billed before, the invoice goes to that client.</span>
         </div>
       </div>
+      <script type="application/json" id="client-options-data">{{.Clients}}</script>
+      <template data-icon-building>{{icon "building"}}</template>
     </section>
     {{end}}
 
@@ -72,13 +90,13 @@
         {{if .Brands}}
         <div class="field" style="max-width: 360px"><label for="brand">From</label>
           <select id="brand" name="brand">
-            {{if not .Editing}}<option value="">Automatic: the app's profile, otherwise the default</option>{{end}}
+            {{if not .Editing}}<option value="" title="The client's app profile, or the default">Automatic</option>{{end}}
             {{range .Brands}}<option value="{{.ID}}"{{if eq .ID $.Form.BrandID}} selected{{end}}>{{.Name}}{{if .IsDefault}} (default){{end}}</option>{{end}}
           </select>
-          <span class="help">The business name, contact details and logo shown on the invoice. <a href="/admin/settings">Manage profiles</a></span></div>
+          <span class="help"><a href="/admin/settings">Manage profiles</a></span></div>
         {{with .Editing}}
         <label class="check" style="margin: -6px 0 16px"><input type="checkbox" name="refresh_sender" value="1">
-          <span>Use the profile's current details <span class="help">This invoice shows the sender details it was issued with. Tick this to pick up changes made to the profile since.</span></span></label>
+          <span>Use the profile's current details <span class="help">Otherwise it keeps the details it was issued with.</span></span></label>
         {{end}}
         {{end}}
         <div class="field" style="max-width: 220px"><label for="due_date">Due date <span class="help">optional</span></label>
@@ -96,7 +114,6 @@
       <div class="actions-col"><button class="btn btn-primary btn-lg">Save changes</button><a class="btn" href="/admin/invoices/{{.ID}}">Cancel</a></div>
       {{else}}
       <div class="actions-col"><button class="btn btn-primary btn-lg">Create invoice</button></div>
-      <p class="help" style="margin-top: 12px">You'll get a link to send. The client can view the invoice and pay by card or Venmo.</p>
       {{end}}
     </section>
   </aside>

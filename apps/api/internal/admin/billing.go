@@ -128,10 +128,12 @@ type lineForm struct{ Description, Quantity, Price string }
 
 type invoiceForm struct {
 	BrandID  string // "" = automatic (the app's profile, else the default)
-	BillTo   string // "existing" or "new"
+	BillTo   string // "existing", "new", or "" (not chosen yet)
 	ClientID string
-	Name     string // for a new person
+	Kind     string // for a new client: person | business
+	Name     string
 	Email    string
+	Phone    string
 	Memo     string
 	DueDate  string
 	Lines    []lineForm
@@ -142,9 +144,21 @@ type clientGroup struct {
 	Clients []store.Client
 }
 
+// clientOption is a client as the "Bill to" picker searches it.
+type clientOption struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Email string `json:"email"`
+	Phone string `json:"phone"`
+	Kind  string `json:"kind"`
+	App   string `json:"app"`
+}
+
 type invoiceNewView struct {
 	base
 	Brands  []store.Brand
+	Clients []clientOption
+	Picked  *clientOption // preselected client, if any
 	Groups  []clientGroup
 	Form    invoiceForm
 	Blank   lineForm       // template row for the line editor
@@ -169,16 +183,37 @@ func (a *Admin) renderNewInvoice(w http.ResponseWriter, r *http.Request, status 
 		g := &groups[len(groups)-1]
 		g.Clients = append(g.Clients, c)
 	}
-	if form.BillTo == "" {
-		form.BillTo = "existing"
-		if len(clients) == 0 {
-			form.BillTo = "new"
+	v := invoiceNewView{base: a.base(r, "New invoice"), Groups: groups, Brands: a.brandOptions(r)}
+	for _, c := range clients {
+		o := clientOption{ID: c.ID, Name: c.Name, Kind: c.Kind, App: c.AppName}
+		if c.Email != nil {
+			o.Email = *c.Email
 		}
+		if c.Phone != nil {
+			o.Phone = *c.Phone
+		}
+		if o.App == "" {
+			o.App = "Direct"
+		}
+		v.Clients = append(v.Clients, o)
+		if c.ID == form.ClientID {
+			v.Picked = &v.Clients[len(v.Clients)-1]
+		}
+	}
+	switch {
+	case form.BillTo == "new":
+	case v.Picked != nil:
+		form.BillTo = "existing"
+	default:
+		form.BillTo = ""
+	}
+	if form.Kind == "" {
+		form.Kind = "person"
 	}
 	if len(form.Lines) == 0 {
 		form.Lines = []lineForm{{}}
 	}
-	v := invoiceNewView{base: a.base(r, "New invoice"), Groups: groups, Form: form, Brands: a.brandOptions(r)}
+	v.Form = form
 	v.Error = errMsg
 	a.render(w, status, "invoice_new", v)
 }
@@ -193,8 +228,10 @@ func (a *Admin) createInvoice(w http.ResponseWriter, r *http.Request) {
 		BrandID:  r.PostForm.Get("brand"),
 		BillTo:   r.PostForm.Get("bill_to"),
 		ClientID: r.PostForm.Get("client"),
+		Kind:     r.PostForm.Get("kind"),
 		Name:     strings.TrimSpace(r.PostForm.Get("name")),
 		Email:    strings.TrimSpace(r.PostForm.Get("email")),
+		Phone:    strings.TrimSpace(r.PostForm.Get("phone")),
 		Memo:     r.PostForm.Get("memo"),
 		DueDate:  r.PostForm.Get("due_date"),
 	}
@@ -211,12 +248,12 @@ func (a *Admin) createInvoice(w http.ResponseWriter, r *http.Request) {
 
 	var client store.Client
 	var err error
+	if form.ClientID == "" && form.BillTo != "new" {
+		form.ClientID = r.PostForm.Get("client_nojs") // the picker's no-JavaScript fallback
+	}
 	if form.BillTo == "new" {
-		ci := store.ClientInput{Name: form.Name}
-		if form.Email != "" {
-			ci.Email = &form.Email
-		}
-		client, err = a.store.FindOrCreateDirectClient(r.Context(), ci)
+		client, err = a.store.FindOrCreateDirectClient(r.Context(), store.ClientInput{
+			Name: form.Name, Email: optional(form.Email), Phone: optional(form.Phone), Kind: form.Kind})
 	} else {
 		client, err = a.store.GetClient(r.Context(), "", form.ClientID)
 		if errors.Is(err, store.ErrNotFound) {

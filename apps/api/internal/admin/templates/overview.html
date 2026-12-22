@@ -1,6 +1,6 @@
 {{define "content"}}
 <div class="page-head">
-  <div><h1>Overview</h1><p class="sub">Where your invoices stand right now.</p></div>
+  <div><h1>Overview</h1></div>
   <div class="actions"><a class="btn btn-primary" href="/admin/invoices/new">{{icon "plus"}}New invoice</a></div>
 </div>
 
@@ -31,12 +31,11 @@
   <section class="card">
     <div class="card-head"><h2>Recent invoices</h2><a href="/admin/invoices">View all</a></div>
     {{if .Invoices}}
-      {{template "invoice_table" dict "Invoices" .Invoices "Now" .Now "HideClient" false}}
+      {{template "invoice_table" dict "Invoices" .Invoices "Now" .Now "HideClient" false "Compact" true}}
     {{else}}
       <div class="empty">
         <div class="empty-icon">{{icon "invoice"}}</div>
         <h3>No invoices yet</h3>
-        <p>Bill anyone by name or email, or connect an app to create invoices through the API.</p>
         <a class="btn btn-primary" href="/admin/invoices/new">{{icon "plus"}}New invoice</a>
       </div>
     {{end}}

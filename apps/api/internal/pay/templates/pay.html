@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>{{.Brand.Name}} - Invoice {{.Invoice.Label}}{{if gt .Invoice.Revision 1}} (rev {{.Invoice.Revision}}){{end}} - {{.Invoice.Client.Name}}</title>
-<link rel="icon" href="{{if .Brand.LogoURL}}{{.Brand.LogoURL}}{{else}}{{asset "logo.svg"}}{{end}}">
+<link rel="icon" href="{{if .Brand.LogoURL}}{{.Brand.LogoURL}}{{else}}{{asset "ledger.svg"}}{{end}}">
 <link rel="stylesheet" href="{{asset "base.css"}}">
 <link rel="stylesheet" href="{{asset "pay.css"}}">
 </head>
@@ -59,7 +59,7 @@
       <div><h2>Paid</h2><p>{{usd $i.TotalCents}} paid {{day $i.PaidAt}}. Thank you!</p></div></div>
   {{else}}
     <div class="pay-state void"><span class="mark">{{icon "x"}}</span>
-      <div><h2>Canceled</h2><p>This invoice was canceled and doesn't need to be paid.</p></div></div>
+      <div><h2>Canceled</h2><p>Canceled {{day $i.VoidedAt}}. Nothing to pay.</p></div></div>
   {{end}}
   </section>
 

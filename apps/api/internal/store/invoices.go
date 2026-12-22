@@ -128,7 +128,7 @@ const invoiceSelect = `
 	       i.memo, i.due_date::text, i.pay_token, i.created_at, i.paid_at, i.voided_at, i.code, i.revision,
 	       coalesce(b.id::text, ''), coalesce(b.name, ''), b.email, b.phone, b.website, b.address,
 	       coalesce(b.logo_key, ''), coalesce(b.logo_type, ''), coalesce(b.logo_version, ''), coalesce(b.is_default, false),
-	       i.sender
+	       coalesce(b.logo_dark_key, ''), i.sender
 	FROM invoices i
 	JOIN clients c ON c.id = i.client_id
 	LEFT JOIN apps a ON a.id = i.app_id
@@ -141,12 +141,13 @@ func (s *Store) scanInvoice(row interface{ Scan(...any) error }) (Invoice, error
 		&i.ExternalRef, &i.Status, &i.Currency, &i.TotalCents, &i.AmountPaidCents,
 		&i.Memo, &i.DueDate, &i.PayToken, &i.CreatedAt, &i.PaidAt, &i.VoidedAt, &i.Code, &i.Revision,
 		&i.Brand.ID, &i.Brand.Name, &i.Brand.Email, &i.Brand.Phone, &i.Brand.Website, &i.Brand.Address,
-		&i.Brand.LogoKey, &i.Brand.LogoType, &i.Brand.LogoVersion, &i.Brand.IsDefault, &sender)
+		&i.Brand.LogoKey, &i.Brand.LogoType, &i.Brand.LogoVersion, &i.Brand.IsDefault, &i.Brand.LogoDarkKey, &sender)
 	if len(sender) > 0 {
 		var snap senderJSON
 		if json.Unmarshal(sender, &snap) == nil {
 			i.Brand.Name, i.Brand.Email, i.Brand.Phone = snap.Name, snap.Email, snap.Phone
 			i.Brand.Website, i.Brand.Address, i.Brand.LogoKey = snap.Website, snap.Address, deref(snap.LogoKey)
+			i.Brand.LogoDarkKey = deref(snap.LogoDarkKey)
 		}
 	}
 	s.finishBrand(&i.Brand)

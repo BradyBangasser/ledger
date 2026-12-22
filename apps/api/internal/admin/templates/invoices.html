@@ -1,6 +1,6 @@
 {{define "content"}}
 <div class="page-head">
-  <div><h1>Invoices</h1><p class="sub">Every invoice, from apps and ones you've made directly.</p></div>
+  <div><h1>Invoices</h1></div>
   <div class="actions"><a class="btn btn-primary" href="/admin/invoices/new">{{icon "plus"}}New invoice</a></div>
 </div>
 
@@ -31,9 +31,9 @@
     <div class="empty">
       <div class="empty-icon">{{icon "invoice"}}</div>
       {{if or .FilterApp .FilterStatus}}
-        <h3>No invoices match</h3><p>Try a different status or source.</p>
+        <h3>No matches</h3>
       {{else}}
-        <h3>No invoices yet</h3><p>Create one for anyone by name or email.</p>
+        <h3>No invoices yet</h3>
         <a class="btn btn-primary" href="/admin/invoices/new">{{icon "plus"}}New invoice</a>
       {{end}}
     </div>

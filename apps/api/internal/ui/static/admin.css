@@ -7,9 +7,11 @@
   display: flex; flex-direction: column; gap: 4px;
   padding: 16px 12px; background: var(--surface); border-right: 1px solid var(--border);
 }
-.brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; color: var(--text); font-weight: 650; font-size: 15px; }
+.brand { display: flex; align-items: center; gap: 11px; padding: 6px 8px 22px; color: var(--text); }
 .brand:hover { text-decoration: none; }
-.brand-mark { display: block; width: 30px; height: 30px; flex: none; }
+.brand-mark { display: block; width: 32px; height: 32px; flex: none; border-radius: 9px; box-shadow: 0 1px 2px rgba(16, 24, 40, .18), 0 0 0 1px rgba(16, 24, 40, .06); }
+.brand-name { display: flex; color: var(--text); }
+.wordmark { display: block; height: 24px; width: auto; overflow: visible; }
 .brand picture { display: contents; }
 .nav { display: grid; gap: 2px; }
 .nav a {
@@ -32,7 +34,8 @@
     padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--border); overflow-x: auto;
   }
   .brand { padding: 0 6px 0 0; }
-  .brand span:last-child { display: none; }
+  .brand .brand-name { display: none; }
+  .brand-mark { width: 28px; height: 28px; border-radius: 8px; }
   .nav { display: flex; gap: 2px; }
   .nav a { padding: 6px 9px; }
   .nav a span:not(.count) { display: none; }
@@ -236,7 +239,9 @@ dialog[open] { animation: pop .14s ease-out; }
 /* ---- login ---- */
 .login { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
 .login .card { width: min(380px, 100%); padding: 28px; }
-.login .brand { padding: 0 0 20px; }
+.login .brand { padding: 0 0 22px; }
+.login .brand-mark { width: 36px; height: 36px; border-radius: 10px; }
+.login .wordmark { height: 28px; }
 .login h1 { font-size: 20px; font-weight: 650; margin-bottom: 4px; }
 .login .sub { color: var(--text-2); margin-bottom: 20px; }
 
@@ -336,9 +341,35 @@ label.btn input[hidden] { display: none; }
 .brand-logo { display: grid; place-items: center; width: 120px; height: 48px; padding: 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); flex: none; overflow: hidden; }
 .brand-logo img, .logo-preview img { width: 100%; height: 100%; object-fit: contain; }
 .logo-preview { overflow: hidden; }
+.logo-preview-light { background: #fff; border-color: #e6e6e9; }
+.logo-preview-dark { background: #151518; border-color: #26262b; }
+.brand-logo picture { display: contents; }
 .brand-list .row-actions { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .brand-list .row-actions form { margin: 0; }
 .check { display: flex; gap: 8px; align-items: center; font-weight: 400; }
 
 .timeline .dot-mail { background: var(--blue-soft); color: var(--blue); }
 .email-status { flex: none; }
+
+.nowrap { white-space: nowrap; }
+
+/* ---- client picker ---- */
+.picker { position: relative; }
+.picker .search input { width: 100%; height: 40px; padding-left: 34px; font-size: 14.5px; }
+.picker-list {
+  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0;
+  margin: 0; padding: 4px; list-style: none; max-height: 340px; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: var(--shadow-lg);
+}
+.picker-item { display: flex; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 7px; cursor: pointer; }
+.picker-item.active { background: var(--accent-soft); }
+.picker-item .what { min-width: 0; }
+.picker-item .primary { font-weight: 500; }
+.picker-item .secondary { color: var(--text-3); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-add { color: var(--accent); font-weight: 500; border-top: 1px solid var(--border); border-radius: 0 0 7px 7px; margin-top: 2px; }
+.picker-item:first-child.picker-add { border-top: 0; margin-top: 0; }
+.picker-plus { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--accent-soft); font-size: 18px; line-height: 1; flex: none; }
+.picked { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.picked .what { flex: 1; min-width: 0; }
+.picked .primary { font-weight: 600; }
+.picked .secondary { color: var(--text-3); font-size: 12.5px; }

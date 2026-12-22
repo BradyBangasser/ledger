@@ -110,7 +110,7 @@
 <dialog id="edit-dialog" class="dialog-wide" aria-labelledby="edit-title"{{if .EditDialog}} data-open{{end}}>
   <form method="post" action="/admin/clients/{{$c.ID}}" data-kind-form>
     <div class="dialog-head"><div><h2 id="edit-title">Edit {{$c.Name}}</h2>
-      {{if $c.AppID}}<p>If {{$c.AppName}} later sends a different name or email, the app's version wins.</p>{{end}}</div>
+      {{if $c.AppID}}<p>{{$c.AppName}} can overwrite the name and email.</p>{{end}}</div>
       <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
     <div class="dialog-body">
       {{if .EditDialog}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
@@ -128,7 +128,7 @@
       </div>
       <div class="field" data-person-only style="max-width: 220px"><label for="e-birthday">Birthday</label><input type="date" id="e-birthday" name="birthday" value="{{.Form.Birthday}}"></div>
       <div class="field"><label for="e-address">Address</label><textarea id="e-address" name="address" rows="2" maxlength="500" style="min-height: 0">{{.Form.Address}}</textarea></div>
-      <div class="field"><label for="e-notes">Notes <span class="help">private, never shown to the client</span></label><textarea id="e-notes" name="notes" rows="5" maxlength="20000">{{.Form.Notes}}</textarea></div>
+      <div class="field"><label for="e-notes">Notes <span class="help">private</span></label><textarea id="e-notes" name="notes" rows="5" maxlength="20000">{{.Form.Notes}}</textarea></div>
     </div>
     <div class="dialog-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">Save</button></div>
   </form>
@@ -136,7 +136,7 @@
 
 <dialog id="rel-dialog" aria-labelledby="rel-title"{{if .RelDialog}} data-open{{end}}>
   <form method="post" action="/admin/clients/{{$c.ID}}/relations" data-relation-form>
-    <div class="dialog-head"><div><h2 id="rel-title">Add relationship</h2><p>Shows on both clients' pages.</p></div>
+    <div class="dialog-head"><div><h2 id="rel-title">Add relationship</h2></div>
       <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
     <div class="dialog-body">
       {{if .RelDialog}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
@@ -147,7 +147,7 @@
         </select></div>
       <div class="field"><label for="rel-label">They are {{$c.Name}}'s…</label>
         <input type="text" id="rel-label" name="label" value="{{.RelForm.Label}}" list="rel-suggestions" required maxlength="60" placeholder="Spouse, Parent, Employer…" autocomplete="off" data-1p-ignore></div>
-      <div class="field"><label for="rel-reverse">…and {{$c.Name}} is their <span class="help">leave blank if it's the same</span></label>
+      <div class="field"><label for="rel-reverse">…and {{$c.Name}} is their <span class="help">if different</span></label>
         <input type="text" id="rel-reverse" name="reverse" value="{{.RelForm.Reverse}}" list="rel-suggestions" maxlength="60" placeholder="Child, Employee…" autocomplete="off" data-1p-ignore></div>
       <datalist id="rel-suggestions">
         {{range list "Spouse" "Partner" "Parent" "Child" "Sibling" "Relative" "Friend" "Roommate" "Employer" "Employee" "Owner" "Business" "Colleague" "Client" "Referred by" "Referred"}}<option value="{{.}}">{{end}}

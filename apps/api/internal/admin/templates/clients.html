@@ -1,6 +1,6 @@
 {{define "content"}}
 <div class="page-head">
-  <div><h1>Clients</h1><p class="sub">People and businesses you bill, directly or through your apps.</p></div>
+  <div><h1>Clients</h1></div>
   <div class="actions"><button type="button" class="btn btn-primary" data-dialog="client-dialog">{{icon "plus"}}New client</button></div>
 </div>
 
@@ -35,14 +35,14 @@
   {{else}}
   <div class="empty">
     <div class="empty-icon">{{icon "users"}}</div>
-    {{if or .FilterApp .Query}}<h3>No clients match</h3><p>Try a different search or source.</p>
-    {{else}}<h3>No clients yet</h3><p>Clients are created when you bill someone new, or when an app adds them.</p>{{end}}
+    {{if or .FilterApp .Query}}<h3>No matches</h3>
+    {{else}}<h3>No clients yet</h3>{{end}}
   </div>
   {{end}}
 </section>
 
 <dialog id="client-dialog" aria-labelledby="client-title"{{if .OpenDialog}} data-open{{end}}>
-  <form method="post" action="/admin/clients">
+  <form method="post" action="/admin/clients" data-kind-form>
     <div class="dialog-head"><div><h2 id="client-title">New client</h2></div>
       <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
     <div class="dialog-body">
@@ -53,7 +53,7 @@
           <label><input type="radio" name="kind" value="business"{{if eq .Form.Kind "business"}} checked{{end}}><span>Business</span></label>
         </div>
       </div>
-      <div class="field"><label for="c-name">Name</label>
+      <div class="field"><label for="c-name" data-name-label data-person="Name" data-business="Business name">Name</label>
         <input type="text" id="c-name" autocomplete="off" data-1p-ignore name="name" value="{{.Form.Name}}" required maxlength="200"></div>
       <div class="grid-2" style="gap: 0 12px">
         <div class="field"><label for="c-email">Email <span class="help">optional</span></label>
@@ -62,11 +62,11 @@
           <input type="tel" id="c-phone" name="phone" value="{{.Form.Phone}}" maxlength="40" autocomplete="off" data-1p-ignore></div>
       </div>
       <div class="field"><label for="c-app">Belongs to</label>
-        <select id="c-app" name="app">
+        <select id="c-app" name="app" data-app-select>
           <option value="">Direct (no app)</option>
           {{range .Apps}}<option value="{{.ID}}"{{if eq .ID $.Form.AppID}} selected{{end}}>{{.Name}}</option>{{end}}
         </select></div>
-      <div class="field"><label for="c-ref">App reference <span class="help">optional, only for app clients: the app's own id for this person</span></label>
+      <div class="field" data-app-only{{if not .Form.AppID}} hidden{{end}}><label for="c-ref">App reference <span class="help">optional, the app's id for them</span></label>
         <input type="text" id="c-ref" name="external_ref" value="{{.Form.ExternalRef}}" maxlength="200"></div>
     </div>
     <div class="dialog-foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-primary">Create client</button></div>

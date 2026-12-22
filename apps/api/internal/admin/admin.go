@@ -230,20 +230,20 @@ func plural(n int, unit string) string {
 }
 
 var flashes = map[string]string{
-	"app-created": "App created. Create an API key to connect it.",
+	"app-created": "App created.",
 	"saved":       "Settings saved.",
-	"rotated":     "Webhook secret rotated. Give the app its new secret.",
-	"disabled":    "App disabled. All of its keys are rejected until you re-enable it.",
+	"rotated":     "Webhook secret rotated.",
+	"disabled":    "App disabled.",
 	"enabled":     "App enabled.",
 	"key-saved":   "Key updated.",
 	"key-revoked": "Key revoked.",
 
 	"client-created":   "Client created.",
-	"invoice-created":  "Invoice created. Copy the link or email it to the client.",
+	"invoice-created":  "Invoice created.",
 	"payment-recorded": "Payment recorded.",
 	"invoice-voided":   "Invoice voided.",
-	"webhook-retry":    "Queued. The worker will send it within a few seconds.",
-	"webhook-test":     "Test event queued. It will appear below once sent.",
+	"webhook-retry":    "Queued.",
+	"webhook-test":     "Test event queued.",
 	"client-saved":     "Client updated.",
 	"relation-added":   "Relationship added.",
 	"relation-removed": "Relationship removed.",

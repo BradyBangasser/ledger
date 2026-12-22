@@ -1,9 +1,9 @@
 {{define "content"}}
 <main class="login">
   <section class="card">
-    <div class="brand"><picture><source srcset="{{asset "logo-dark.svg"}}" media="(prefers-color-scheme: dark)"><img class="brand-mark" src="{{asset "logo.svg"}}" alt=""></picture><span>Ledger</span></div>
+    <div class="brand"><img class="brand-mark" src="{{asset "ledger.svg"}}" alt=""><span class="brand-name">{{template "wordmark"}}</span></div>
     <h1>Sign in</h1>
-    <p class="sub">Admin for {{.BusinessName}}.</p>
+    <p class="sub">{{.BusinessName}}</p>
     {{if .Error}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
     <form method="post" action="/admin/login">
       <input type="hidden" name="next" value="{{.Next}}">

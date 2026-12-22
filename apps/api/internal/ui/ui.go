@@ -164,8 +164,15 @@ var icons = map[string]string{
 	"edit":     `<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>`,
 }
 
-// Logo returns the site logo (SVG), also used as the default invoice logo on new installs.
+// Logo returns the default invoice logo (Brady Bangasser's mark) given to the default
+// business profile on new installs. The app's own mark is static/ledger.svg.
 func Logo() []byte {
-	b, _ := static.ReadFile("static/logo.svg")
+	b, _ := static.ReadFile("static/default-invoice-logo.svg")
+	return b
+}
+
+// LogoDark is the default invoice logo's variant for dark backgrounds.
+func LogoDark() []byte {
+	b, _ := static.ReadFile("static/default-invoice-logo-dark.svg")
 	return b
 }

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bbangasser/ledger/apps/api/internal/files"
 	"github.com/bbangasser/ledger/apps/api/internal/store"
@@ -105,8 +106,9 @@ func TestBillingPages(t *testing.T) {
 
 	// New invoice: blank rows ignored, discount line allowed, bad price rejected with the form kept.
 	_, _, body = h.get("/admin/invoices/new?client=" + clientID)
-	if !strings.Contains(body, `<optgroup label="boozasser">`) || !strings.Contains(body, `selected>Sam Smith`) {
-		t.Fatal("new invoice page should preselect the client")
+	if !strings.Contains(body, `name="bill_to" value="existing"`) || !strings.Contains(body, `data-picked-name>Sam Smith<`) ||
+		!strings.Contains(body, `"name":"Sam Smith"`) || !strings.Contains(body, `"app":"boozasser"`) {
+		t.Fatal("new invoice page should preselect the client and include the searchable client list")
 	}
 	lines := url.Values{
 		"client":           {clientID},
@@ -181,8 +183,14 @@ func TestBillingPages(t *testing.T) {
 	if status, _, _ := h.get("/admin/invoices/not-a-uuid"); status != 404 {
 		t.Fatalf("missing invoice: %d", status)
 	}
-	if status, _, body := h.get("/admin/clients/" + clientID); status != 200 || strings.Count(body, `<a class="primary" href="/admin/invoices/`) != 2 {
+	status, _, body = h.get("/admin/clients/" + clientID)
+	if status != 200 || strings.Count(body, `<a class="primary nowrap" href="/admin/invoices/`) != 2 {
 		t.Fatalf("client page: %d", status)
+	}
+	// One paid and one voided invoice: both show the date they closed.
+	today := time.Now().UTC().Format("Jan 2, 2006")
+	if strings.Count(body, `<div class="secondary nowrap">`+today+`</div>`) != 2 {
+		t.Fatal("client page should show when invoices were paid or voided")
 	}
 }
 
@@ -229,10 +237,10 @@ func TestDirectInvoices(t *testing.T) {
 	ctx := t.Context()
 	h := newHarness(t, st)
 
-	// With no clients at all, the form defaults to billing a new person.
+	// With no client chosen, the page opens on the search box (typing a name offers "New client").
 	_, _, body := h.get("/admin/invoices/new")
-	if !strings.Contains(body, `value="new" checked`) {
-		t.Fatal("new person should be preselected when there are no clients")
+	if !strings.Contains(body, `name="bill_to" value=""`) || !strings.Contains(body, `data-query`) {
+		t.Fatal("bill-to should start on the client search")
 	}
 
 	// Validation errors don't leave a stray client behind.
@@ -297,6 +305,13 @@ func TestDirectInvoices(t *testing.T) {
 	// Creating a direct client from the clients page.
 	if status, path, _ := h.post("/admin/clients", url.Values{"name": {"Robin"}, "email": {"robin@example.com"}}); status != 200 || !strings.HasPrefix(path, "/admin/clients/") {
 		t.Fatalf("create direct client: %d %s", status, path)
+	}
+	// A business can be billed as a new client, with a phone number.
+	_, bizPath, _ := h.post("/admin/invoices", url.Values{"bill_to": {"new"}, "kind": {"business"}, "name": {"Acme Co"}, "phone": {"555-0111"},
+		"line_description": {"Consulting"}, "line_price": {"100"}})
+	biz, _ := st.GetInvoice(ctx, "", strings.TrimPrefix(bizPath, "/admin/invoices/"))
+	if c, _ := st.GetClient(ctx, "", biz.Client.ID); !c.IsBusiness() || c.Phone == nil || *c.Phone != "555-0111" {
+		t.Fatalf("new business client: %+v", c)
 	}
 	// Static assets are served with a version for cache-busting.
 	if !strings.Contains(body, "/static/admin.css?v=") {

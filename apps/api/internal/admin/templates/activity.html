@@ -1,6 +1,6 @@
 {{define "content"}}
 <div class="page-head">
-  <div><h1>Activity</h1><p class="sub">Everything that's happened: invoices, payments, clients, apps and sign-ins.</p></div>
+  <div><h1>Activity</h1></div>
 </div>
 
 <section class="card">
@@ -21,7 +21,7 @@
     {{template "event_list" dict "Events" .Events "Now" .Now "Context" ""}}
     {{if .HasMore}}<div class="pager"><a class="btn btn-sm" href="{{.NextURL}}">Older</a></div>{{end}}
   {{else}}
-    <div class="empty"><div class="empty-icon">{{icon "history"}}</div><h3>Nothing here yet</h3><p>Activity appears as invoices, clients and apps change.</p></div>
+    <div class="empty"><div class="empty-icon">{{icon "history"}}</div><h3>No activity yet</h3></div>
   {{end}}
 </section>
 {{end}}

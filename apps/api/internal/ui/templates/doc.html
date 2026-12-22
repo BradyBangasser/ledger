@@ -9,7 +9,8 @@
        the body, so they never overlap each other. */}}
   <header class="doc-head">
     <div class="doc-brand">
-      {{if $b.LogoURL}}<img class="doc-logo" src="{{$b.LogoURL}}" alt="{{$b.Name}}">{{end}}
+      {{if $b.LogoURL}}{{if $b.LogoDarkURL}}<picture class="doc-logo-wrap"><source srcset="{{$b.LogoDarkURL}}" media="screen and (prefers-color-scheme: dark)"><img class="doc-logo" src="{{$b.LogoURL}}" alt="{{$b.Name}}"></picture>
+      {{else}}<img class="doc-logo doc-logo-chip" src="{{$b.LogoURL}}" alt="{{$b.Name}}">{{end}}{{end}}
       <div class="doc-from">{{$b.Name}}</div>
       <div class="doc-from-sub">
         {{with $b.Address}}<div class="doc-address">{{.}}</div>{{end}}
@@ -29,7 +30,10 @@
   </header>
 
   <div class="doc-body">
-  {{if $b.LogoURL}}<div class="doc-watermark" style="background-image: url('{{$b.LogoURL}}')" aria-hidden="true"></div>{{end}}
+  {{if $b.LogoURL}}
+  <div class="doc-watermark doc-watermark-light" style="background-image: url('{{$b.LogoURL}}')" aria-hidden="true"></div>
+  <div class="doc-watermark doc-watermark-dark{{if not $b.LogoDarkURL}} doc-watermark-invert{{end}}" style="background-image: url('{{if $b.LogoDarkURL}}{{$b.LogoDarkURL}}{{else}}{{$b.LogoURL}}{{end}}')" aria-hidden="true"></div>
+  {{end}}
   <dl class="doc-meta">
     <div><dt>Billed to</dt><dd>{{$i.Client.Name}}</dd></div>
     <div><dt>Issued</dt><dd>{{day $i.CreatedAt}}</dd></div>

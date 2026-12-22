@@ -18,8 +18,10 @@ type Brand struct {
 	Website     *string `json:"website"`
 	Address     *string `json:"address"`
 	LogoURL     string  `json:"logo_url"`
+	LogoDarkURL string  `json:"logo_dark_url"` // optional variant for dark backgrounds
 	IsDefault   bool    `json:"is_default"`
 	LogoKey     string  `json:"-"`
+	LogoDarkKey string  `json:"-"`
 	LogoType    string  `json:"-"`
 	LogoVersion string  `json:"-"`
 }
@@ -51,11 +53,11 @@ func (in *BrandInput) validate() error {
 }
 
 const brandColumns = `b.id, b.name, b.email, b.phone, b.website, b.address,
-	coalesce(b.logo_key, ''), coalesce(b.logo_type, ''), coalesce(b.logo_version, ''), b.is_default`
+	coalesce(b.logo_key, ''), coalesce(b.logo_type, ''), coalesce(b.logo_version, ''), b.is_default, coalesce(b.logo_dark_key, '')`
 
 func (s *Store) scanBrand(row interface{ Scan(...any) error }) (Brand, error) {
 	var b Brand
-	err := row.Scan(&b.ID, &b.Name, &b.Email, &b.Phone, &b.Website, &b.Address, &b.LogoKey, &b.LogoType, &b.LogoVersion, &b.IsDefault)
+	err := row.Scan(&b.ID, &b.Name, &b.Email, &b.Phone, &b.Website, &b.Address, &b.LogoKey, &b.LogoType, &b.LogoVersion, &b.IsDefault, &b.LogoDarkKey)
 	s.finishBrand(&b)
 	return b, mapErr(err)
 }
@@ -63,9 +65,13 @@ func (s *Store) scanBrand(row interface{ Scan(...any) error }) (Brand, error) {
 // finishBrand fills in the logo URL. Logo files are never overwritten (each upload gets a new
 // key), so the URL is stable and frozen invoices keep showing the logo they were issued with.
 func (s *Store) finishBrand(b *Brand) {
-	b.LogoURL = ""
+	b.LogoURL, b.LogoDarkURL = "", ""
+	base := strings.TrimRight(s.PublicURL, "/") + "/"
 	if b.LogoKey != "" {
-		b.LogoURL = strings.TrimRight(s.PublicURL, "/") + "/" + b.LogoKey
+		b.LogoURL = base + b.LogoKey
+	}
+	if b.LogoDarkKey != "" {
+		b.LogoDarkURL = base + b.LogoDarkKey
 	}
 }
 
@@ -229,21 +235,40 @@ func senderSnapshot(ctx context.Context, q querier, brandID *string) ([]byte, er
 	var snap []byte
 	err := q.QueryRow(ctx, `
 		SELECT jsonb_build_object('name', name, 'email', email, 'phone', phone, 'website', website,
-		                          'address', address, 'logo_key', logo_key)
+		                          'address', address, 'logo_key', logo_key, 'logo_dark_key', logo_dark_key)
 		FROM brands WHERE id = $1`, *brandID).Scan(&snap)
 	return snap, mapErr(err)
 }
 
 type senderJSON struct {
-	Name    string  `json:"name"`
-	Email   *string `json:"email"`
-	Phone   *string `json:"phone"`
-	Website *string `json:"website"`
-	Address *string `json:"address"`
-	LogoKey *string `json:"logo_key"`
+	Name        string  `json:"name"`
+	Email       *string `json:"email"`
+	Phone       *string `json:"phone"`
+	Website     *string `json:"website"`
+	Address     *string `json:"address"`
+	LogoKey     *string `json:"logo_key"`
+	LogoDarkKey *string `json:"logo_dark_key"`
 }
 
 func sameSender(a, b Brand) bool {
 	return a.Name == b.Name && deref(a.Email) == deref(b.Email) && deref(a.Phone) == deref(b.Phone) &&
-		deref(a.Website) == deref(b.Website) && deref(a.Address) == deref(b.Address) && a.LogoKey == b.LogoKey
+		deref(a.Website) == deref(b.Website) && deref(a.Address) == deref(b.Address) && a.LogoKey == b.LogoKey && a.LogoDarkKey == b.LogoDarkKey
+}
+
+// SetBrandDarkLogo sets (or with an empty key, removes) a profile's dark-mode logo.
+func (s *Store) SetBrandDarkLogo(ctx context.Context, id, key, contentType string) error {
+	if !validID(id) {
+		return ErrNotFound
+	}
+	var name string
+	err := s.pool.QueryRow(ctx, `UPDATE brands SET logo_dark_key = $2, logo_dark_type = $3 WHERE id = $1 RETURNING name`,
+		id, nullable(key), nullable(contentType)).Scan(&name)
+	if err = mapErr(err); err != nil {
+		return err
+	}
+	summary := "Uploaded a dark-mode logo for " + name
+	if key == "" {
+		summary = "Removed the dark-mode logo for " + name
+	}
+	return logEvent(ctx, s.pool, logEntry{Action: "brand.logo", Summary: summary})
 }

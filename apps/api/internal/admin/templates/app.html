@@ -18,7 +18,7 @@
 
 {{if eq .Tab "keys"}}
 <section class="card">
-  <div class="card-head"><div><h2>API keys</h2><div class="sub">Each key has its own scopes and expiry.</div></div>
+  <div class="card-head"><h2>API keys</h2>
     <button type="button" class="btn btn-primary btn-sm" data-dialog="key-dialog">{{icon "plus"}}New key</button></div>
   {{if .Keys}}
   <div class="table-wrap"><table class="table">
@@ -45,14 +45,13 @@
   </table></div>
   {{else}}
   <div class="empty"><div class="empty-icon">{{icon "key"}}</div><h3>No API keys</h3>
-    <p>Create a key so {{$app.Name}} can call the API.</p>
     <button type="button" class="btn btn-primary" data-dialog="key-dialog">{{icon "plus"}}New key</button></div>
   {{end}}
 </section>
 
 <dialog id="key-dialog" aria-labelledby="key-title"{{if .KeyDialog}} data-open{{end}}>
   <form method="post" action="/admin/apps/{{$app.ID}}/keys">
-    <div class="dialog-head"><div><h2 id="key-title">New API key</h2><p>The key is shown once, right after you create it.</p></div>
+    <div class="dialog-head"><div><h2 id="key-title">New API key</h2><p>Shown once.</p></div>
       <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
     <div class="dialog-body">
       {{if .KeyError}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.KeyError}}</span></div>{{end}}
@@ -124,7 +123,7 @@
             <option value="">The default profile{{range .Brands}}{{if .IsDefault}} ({{.Name}}){{end}}{{end}}</option>
             {{range .Brands}}{{if not .IsDefault}}<option value="{{.ID}}"{{if eq .ID $.Settings.BrandID}} selected{{end}}>{{.Name}}</option>{{end}}{{end}}
           </select>
-          <span class="help">The business profile on this app's new invoices, unless the app picks one with <code class="inline">brand_id</code>. <a href="/admin/settings">Manage profiles</a></span></div>
+          <span class="help">Overridden by <code class="inline">brand_id</code>. <a href="/admin/settings">Manage profiles</a></span></div>
         {{end}}
       </div>
       <div class="card-foot"><button class="btn btn-primary">Save changes</button></div>
@@ -135,10 +134,10 @@
     <div class="card-head"><h2>{{if $app.DisabledAt}}Re-enable app{{else}}Disable app{{end}}</h2></div>
     <div class="card-body row between">
       {{if $app.DisabledAt}}
-      <p class="muted" style="flex: 1; min-width: 220px">Keys that aren't revoked or expired start working again.</p>
+      <p class="muted" style="flex: 1; min-width: 220px">Its active keys work again.</p>
       <form method="post" action="/admin/apps/{{$app.ID}}/enable"><button class="btn">Enable app</button></form>
       {{else}}
-      <p class="muted" style="flex: 1; min-width: 220px">Reject every API key for this app at once, without revoking them. You can re-enable it later.</p>
+      <p class="muted" style="flex: 1; min-width: 220px">Rejects all of this app's keys until re-enabled.</p>
       <form method="post" action="/admin/apps/{{$app.ID}}/disable"
             data-confirm="Disable {{$app.Name}}?" data-confirm-body="All of its API requests will be rejected until you re-enable it." data-confirm-ok="Disable app" data-confirm-danger>
         <button class="btn btn-danger">Disable app</button></form>

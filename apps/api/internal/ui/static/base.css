@@ -161,21 +161,22 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16
 .alert strong { font-weight: 650; }
 
 /* ---- invoice document ---- */
-/* The invoice is always shown as white paper, even in dark mode, so logos made for paper read
-   the same on screen as in print. */
 .doc {
-  color-scheme: light;
-  --surface: #ffffff; --surface-2: #fafafa; --border: #e6e6e9; --border-strong: #d6d6db;
-  --text: #17171a; --text-2: #5c5c66; --text-3: #8e8e99; --gray-soft: #f0f0f2;
-  --green: #15803d; --green-soft: #e8f7ee; --red: #c42b1c; --red-soft: #fdeeec;
-  --blue: #1d5bd8; --blue-soft: #eaf1fe; --amber: #a15c07; --amber-soft: #fdf4e3;
   --zebra: rgba(16, 24, 40, .045); /* translucent so the watermark shows through */
   position: relative; overflow: hidden; isolation: isolate;
   background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px;
   padding: 40px 44px; box-shadow: var(--shadow-sm);
   font-size: 13px; line-height: 1.5;
 }
-@media (prefers-color-scheme: dark) { .doc { border-color: transparent; } }
+.doc-watermark-dark { display: none; }
+@media screen and (prefers-color-scheme: dark) {
+  .doc { --zebra: rgba(255, 255, 255, .045); }
+  .doc-watermark-light { display: none; }
+  .doc-watermark-dark { display: block; opacity: .045; }
+  /* A logo made for paper, with no dark-mode version, gets a light backing so it stays legible. */
+  .doc-logo-chip { background: #fff; padding: 6px 8px; border-radius: 8px; box-sizing: content-box; }
+  .doc-watermark-invert { filter: invert(1) hue-rotate(180deg); }
+}
 .doc-body { position: relative; isolation: isolate; }
 .doc-watermark {
   position: absolute; z-index: -1; inset: 8% 10%;
@@ -189,6 +190,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16
 .doc-head .doc-brand { flex: 1 1 0; min-width: 0; }
 .doc-head .doc-title { flex: 1 1 0; }
 .doc-logo { display: block; max-height: 44px; max-width: 200px; object-fit: contain; margin-bottom: 10px; }
+.doc-logo-wrap { display: contents; }
 .doc-from { font-size: 14px; font-weight: 600; }
 .doc-from-sub { color: var(--text-2); }
 .doc-address { white-space: pre-line; }
@@ -247,7 +249,14 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16
      whether the watermark, stamp, row shading and badges print. */
   body { background: #fff; }
   .no-print { display: none !important; }
-  .doc { border: 0; box-shadow: none; padding: 0; border-radius: 0; font-size: 9.5pt; overflow: visible; }
+  /* Paper is white: print the light version whatever the screen's color scheme. */
+  .doc {
+    --surface: #fff; --surface-2: #fafafa; --border: #e2e2e2; --border-strong: #bdbdbd;
+    --text: #111; --text-2: #555; --text-3: #777; --gray-soft: #f0f0f2;
+    --green: #15803d; --green-soft: #e8f7ee; --red: #b42318; --red-soft: #fdeeec; --blue: #1d5bd8; --blue-soft: #eaf1fe;
+    --zebra: rgba(16, 24, 40, .045);
+    border: 0; box-shadow: none; padding: 0; border-radius: 0; font-size: 9.5pt; overflow: visible;
+  }
   .doc-qr .qr { width: 0.95in; height: 0.95in; }
   .doc-from { font-size: 10.5pt; }
   .doc-title h1 { font-size: 15pt; }

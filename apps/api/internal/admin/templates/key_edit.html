@@ -18,7 +18,6 @@
           <input type="text" id="key-name" autocomplete="off" data-1p-ignore name="name" value="{{.Form.Name}}" required maxlength="100"></div>
         {{template "scopes" dict "All" .Scopes "Selected" .Form.Scopes}}
         {{template "expiry" dict "Form" .Form "Edit" true "ID" "edit"}}
-        <p class="help">Changes apply on the app's next request.</p>
       </div>
       <div class="card-foot"><a class="btn" href="/admin/apps/{{.App.ID}}">Cancel</a><button class="btn btn-primary">Save changes</button></div>
     </form>

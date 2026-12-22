@@ -1,23 +1,21 @@
 {{define "content"}}
 <div class="page-head">
-  <div><h1>Settings</h1><p class="sub">Who your invoices come from.</p></div>
+  <div><h1>Settings</h1></div>
   <div class="actions"><button type="button" class="btn btn-primary" data-dialog="brand-dialog-new">{{icon "plus"}}New profile</button></div>
 </div>
 
 {{if and .Error (not .OpenDialog)}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
 
 <section class="card">
-  <div class="card-head"><div><h2>Business profiles</h2>
-    <div class="sub">Each invoice shows one profile's name, contact details and logo. Apps can have their own; everything else uses the default.</div></div></div>
+  <div class="card-head"><h2>Business profiles</h2></div>
   <div class="card-body" style="padding-bottom: 0">
-    <div class="alert alert-info">{{icon "invoice"}}<span><strong>Invoices keep the details they were issued with.</strong>
-      Changes here apply to new invoices. To update an existing invoice, edit it and tick "Use the profile's current details".</span></div>
+    <div class="alert alert-info">{{icon "invoice"}}<span>Invoices keep the details they were issued with. Edits here apply to new invoices.</span></div>
   </div>
   {{if .Brands}}
   <ul class="brand-list">
     {{range .Brands}}
     <li>
-      <div class="brand-logo">{{if .LogoURL}}<img src="{{.LogoURL}}" alt="">{{else}}<span class="faint">No logo</span>{{end}}</div>
+      <div class="brand-logo">{{if .LogoURL}}{{if .LogoDarkURL}}<picture><source srcset="{{.LogoDarkURL}}" media="(prefers-color-scheme: dark)"><img src="{{.LogoURL}}" alt=""></picture>{{else}}<img src="{{.LogoURL}}" alt="">{{end}}{{else}}<span class="faint">No logo</span>{{end}}</div>
       <div class="what">
         <div class="primary">{{.Name}} {{if .IsDefault}}<span class="badge badge-active">Default</span>{{end}}</div>
         <div class="secondary">{{contact .}}</div>
@@ -37,7 +35,7 @@
     {{end}}
   </ul>
   {{else}}
-  <div class="empty"><div class="empty-icon">{{icon "building"}}</div><h3>No profiles yet</h3><p>Add the business your invoices come from.</p></div>
+  <div class="empty"><div class="empty-icon">{{icon "building"}}</div><h3>No profiles yet</h3></div>
   {{end}}
 </section>
 
@@ -58,8 +56,7 @@
 {{define "brand_dialog"}}{{$f := .Form}}
 <dialog id="brand-dialog-{{.ID}}" class="dialog-wide" aria-labelledby="brand-title-{{.ID}}"{{if .Open}} data-open{{end}}>
   <form method="post" action="/admin/settings/brands{{if .Brand}}/{{.ID}}{{end}}" enctype="multipart/form-data">
-    <div class="dialog-head"><div><h2 id="brand-title-{{.ID}}">{{if .Brand}}Edit {{.Brand.Name}}{{else}}New business profile{{end}}</h2>
-      <p>Shown at the top of invoices and on the pay page.</p></div>
+    <div class="dialog-head"><div><h2 id="brand-title-{{.ID}}">{{if .Brand}}Edit {{.Brand.Name}}{{else}}New business profile{{end}}</h2></div>
       <button type="button" class="btn btn-ghost btn-sm" data-close aria-label="Close">{{icon "x"}}</button></div>
     <div class="dialog-body">
       {{if .Open}}<div class="alert alert-error" role="alert">{{icon "alert"}}<span>{{.Error}}</span></div>{{end}}
@@ -71,12 +68,21 @@
       </div>
       <div class="field"><label for="b-web-{{.ID}}">Website</label><input type="url" id="b-web-{{.ID}}" name="website" value="{{$f.Website}}" placeholder="https://"></div>
       <div class="field"><label for="b-addr-{{.ID}}">Address</label><textarea id="b-addr-{{.ID}}" name="address" rows="2" maxlength="500" style="min-height: 0">{{$f.Address}}</textarea></div>
-      <div class="field"><span class="label">Logo <span class="help">PNG, JPEG, WebP or SVG, up to 2 MB. A wide logo on a transparent background works best.</span></span>
+      <div class="field"><span class="label">Logo <span class="help">Transparent PNG, JPEG, WebP or SVG, up to 2 MB</span></span>
         <div class="logo-row">
-          <div class="logo-preview">{{if and .Brand .Brand.LogoURL}}<img src="{{.Brand.LogoURL}}" alt="Current logo">{{else}}<span class="faint">No logo</span>{{end}}</div>
+          <div class="logo-preview logo-preview-light">{{if and .Brand .Brand.LogoURL}}<img src="{{.Brand.LogoURL}}" alt="Current logo">{{else}}<span class="faint">No logo</span>{{end}}</div>
           <div class="stack" style="gap: 8px">
             <input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/svg+xml" aria-label="Logo file">
             {{if and .Brand .Brand.LogoURL}}<label class="check"><input type="checkbox" name="remove_logo" value="1"> Remove the current logo</label>{{end}}
+          </div>
+        </div>
+      </div>
+      <div class="field"><span class="label">Dark-mode logo <span class="help">optional</span></span>
+        <div class="logo-row">
+          <div class="logo-preview logo-preview-dark">{{if and .Brand .Brand.LogoDarkURL}}<img src="{{.Brand.LogoDarkURL}}" alt="Current dark-mode logo">{{else}}<span class="faint">None</span>{{end}}</div>
+          <div class="stack" style="gap: 8px">
+            <input type="file" name="logo_dark" accept="image/png,image/jpeg,image/webp,image/svg+xml" aria-label="Dark-mode logo file">
+            {{if and .Brand .Brand.LogoDarkURL}}<label class="check"><input type="checkbox" name="remove_logo_dark" value="1"> Remove the dark-mode logo</label>{{end}}
           </div>
         </div>
       </div>

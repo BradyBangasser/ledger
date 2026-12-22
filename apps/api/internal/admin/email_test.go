@@ -1,7 +1,9 @@
 package admin
 
 import (
+	"bytes"
 	"context"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
@@ -155,5 +157,54 @@ func TestAppProfilePicker(t *testing.T) {
 	app, _ := st.GetApp(ctx, strings.TrimPrefix(path, "/admin/apps/"))
 	if app.BrandID != club.ID {
 		t.Fatalf("app brand: %q", app.BrandID)
+	}
+}
+
+func TestDarkModeLogo(t *testing.T) {
+	st := store.New(testdb.New(t))
+	ctx := t.Context()
+	id, _, _ := st.EnsureDefaultBrand(ctx, "Brady Bangasser", "")
+	h := newHarness(t, st)
+	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>`)
+
+	// Upload both logos in one save.
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	mw.WriteField("name", "Brady Bangasser")
+	for _, f := range []string{"logo", "logo_dark"} {
+		fw, _ := mw.CreateFormFile(f, f+".svg")
+		fw.Write(svg)
+	}
+	mw.Close()
+	if status, _, body := h.do(h.c.Post(h.srv.URL+"/admin/settings/brands/"+id, mw.FormDataContentType(), &buf)); status != 200 || !strings.Contains(body, "Profile saved") {
+		t.Fatalf("save: %d", status)
+	}
+	b, _ := st.GetBrand(ctx, id)
+	if b.LogoKey == "" || b.LogoDarkKey == "" || b.LogoKey == b.LogoDarkKey {
+		t.Fatalf("logos: %+v", b)
+	}
+
+	// New invoices freeze both; the document offers the dark one for dark mode on screen.
+	_, path, body := h.post("/admin/invoices", url.Values{"bill_to": {"new"}, "name": {"Pat"}, "line_description": {"x"}, "line_price": {"1"}})
+	if !strings.Contains(body, `<source srcset="/`+b.LogoDarkKey+`" media="screen and (prefers-color-scheme: dark)">`) ||
+		!strings.Contains(body, `doc-watermark doc-watermark-dark"`) || strings.Count(body, b.LogoDarkKey) < 2 {
+		i := strings.Index(body, "doc-brand")
+		t.Fatalf("dark logo missing from invoice document: %.600s", body[max(i, 0):])
+	}
+	inv, _ := st.GetInvoice(ctx, "", strings.TrimPrefix(path, "/admin/invoices/"))
+	if inv.Brand.LogoDarkKey != b.LogoDarkKey {
+		t.Fatal("dark logo should be frozen on the invoice")
+	}
+
+	// Removing it falls back to the backed logo and inverted watermark.
+	var buf2 bytes.Buffer
+	mw = multipart.NewWriter(&buf2)
+	mw.WriteField("name", "Brady Bangasser")
+	mw.WriteField("remove_logo_dark", "1")
+	mw.Close()
+	h.do(h.c.Post(h.srv.URL+"/admin/settings/brands/"+id, mw.FormDataContentType(), &buf2))
+	_, _, body = h.post("/admin/invoices", url.Values{"bill_to": {"new"}, "name": {"Sam"}, "line_description": {"x"}, "line_price": {"1"}})
+	if !strings.Contains(body, "doc-logo-chip") || !strings.Contains(body, "doc-watermark-invert") {
+		t.Fatal("fallback for logos without a dark version")
 	}
 }
